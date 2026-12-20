@@ -1,0 +1,20 @@
+# dependencies
+node_modules
+
+# build output
+.next
+out
+build
+
+# generated files
+next-env.d.ts
+pnpm-lock.yaml
+AGENTS.md
+
+# test output
+coverage
+playwright-report
+test-results
+
+# local tooling
+.pnpm-store
