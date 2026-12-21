@@ -2,18 +2,19 @@
 
 **AI-powered GitHub repository analyzer.** Paste a public repository URL and get a clear report on its technology stack, code quality, structure, and potential issues.
 
-> **Status:** Stage 0 — Foundation complete. Feature stages begin with Stage 1.
+> **Status:** Stage 1 — Frontend landing page complete. Repository analysis begins in Stage 2.
 
 ## Tech stack
 
-**Current foundation**
+**Current frontend**
 
 - [Next.js 16](https://nextjs.org) (App Router, Server Components) + React 19
 - TypeScript in strict mode (`noUncheckedIndexedAccess`, `noImplicitOverride`)
 - [Tailwind CSS v4](https://tailwindcss.com) with CSS-first theme tokens and PostCSS
 - [shadcn/ui](https://ui.shadcn.com) (Radix primitives, Nova preset, neutral palette) + Lucide icons
 - [Zod](https://zod.dev) environment validation
-- ESLint 10, Prettier, EditorConfig
+- Responsive landing page with dark-first theme, saved light mode, and reduced-motion support
+- ESLint 9, Prettier, EditorConfig
 - pnpm, GitHub Actions CI
 
 > **Bundler note:** scripts use the bundled Webpack (`next dev --webpack`, `next build --webpack`). Next.js 16's Turbopack requires native SWC bindings, which some managed machines block with Application Control policies. `@next/swc-wasm-nodejs` is installed so the WebAssembly SWC fallback is always available.
@@ -73,7 +74,7 @@ See [`src/server/README.md`](src/server/README.md) for the backend boundary note
 
 ```bash
 pnpm install
-cp .env.example .env.local   # optional during Stage 0
+cp .env.example .env.local   # optional during Stage 1
 pnpm dev
 ```
 
@@ -95,7 +96,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ### Environment variables
 
-Copy `.env.example` to `.env.local` when a stage needs credentials. All server variables are optional during Stage 0 so builds work without secrets.
+Copy `.env.example` to `.env.local` when a stage needs credentials. All server variables are optional during Stage 1 so builds and the landing page work without secrets.
 
 | Variable                   | Stage | Purpose                                                                   |
 | -------------------------- | ----- | ------------------------------------------------------------------------- |
@@ -120,8 +121,9 @@ Never commit `.env.local` or real credentials. Only `.env.example` is tracked.
 ├── src/
 │   ├── app/                    routes, layouts, global styles
 │   ├── components/
-│   │   ├── layout/             shell, navigation
-│   │   ├── shared/             cross-feature states
+│   │   ├── landing/            hero, features, steps, report preview
+│   │   ├── layout/             header, footer, theme toggle
+│   │   ├── shared/             brand mark, section headings
 │   │   └── ui/                 shadcn/ui primitives
 │   ├── hooks/                  client hooks
 │   ├── lib/                    shared utilities
@@ -141,7 +143,7 @@ Never commit `.env.local` or real credentials. Only `.env.example` is tracked.
 | Stage | Scope                                                         | Status   |
 | ----- | ------------------------------------------------------------- | -------- |
 | 0     | Foundation: scaffold, design primitives, tooling, CI          | Complete |
-| 1     | Design system, app shell, landing page                        | Planned  |
+| 1     | Design system, app shell, landing page                        | Complete |
 | 2     | GitHub ingestion, archive analysis, persistence, progress API | Planned  |
 | 3     | Deterministic analysis engine and scoring                     | Planned  |
 | 4     | AI insights with structured outputs                           | Planned  |
@@ -162,3 +164,12 @@ Never commit `.env.local` or real credentials. Only `.env.example` is tracked.
 - [x] CI workflow for format, lint, typecheck, and build
 - [x] Backend/frontend folder skeleton
 - [x] Initial commit
+
+## Stage 1 frontend checklist
+
+- [x] Dark-by-default theme with saved light/dark toggle and no-flash initialization
+- [x] Sticky navigation with mobile menu and theme toggle
+- [x] Hero with UI-only repository URL form and validation feedback
+- [x] Four feature cards, three-step workflow, and clearly marked demo report preview
+- [x] Responsive layouts, subtle motion, focus states, and reduced-motion support
+- [x] Footer with product and project links
