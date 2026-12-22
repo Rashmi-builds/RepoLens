@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 
-import { env } from "@/env";
+import { getEnv } from "@/env";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +20,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(env.NEXT_PUBLIC_APP_URL),
+  metadataBase: new URL(getEnv().NEXT_PUBLIC_APP_URL),
   title: {
     default: "RepoLens — AI GitHub Repository Analyzer",
     template: "%s · RepoLens",
