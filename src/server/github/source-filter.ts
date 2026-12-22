@@ -96,6 +96,7 @@ const SOURCE_EXTENSIONS = new Set([
   ".cxx",
   ".hpp",
   ".cs",
+  ".csproj",
   ".php",
   ".vue",
   ".svelte",
@@ -143,6 +144,16 @@ const SOURCE_FILENAMES = new Set([
   "vagrantfile",
   "brewfile",
   "podfile",
+  // Stage 3 manifest allowlist for deterministic stack detection.
+  "go.mod",
+  "go.work",
+  "build.gradle",
+  "build.gradle.kts",
+  "settings.gradle",
+  "settings.gradle.kts",
+  "gradle.properties",
+  "directory.build.props",
+  "directory.packages.props",
 ]);
 
 function basenameOf(path: string): string {

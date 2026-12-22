@@ -17,6 +17,7 @@ import {
 import type { AnalysisReportStatusRow } from "@/server/db/queries";
 import { downloadRepositoryArchive, extractRepositoryArchive } from "@/server/github/archive";
 import { fetchDefaultBranchCommit, fetchRepositoryMetadata } from "@/server/github/repository";
+import { runAnalysisForStoredSnapshot } from "@/server/services/report-analysis";
 import type { ParsedRepositoryUrl } from "@/lib/repository-url";
 import type {
   AnalysisReportDto,
@@ -26,7 +27,7 @@ import type {
   SnapshotSummary,
 } from "@/types/analysis";
 
-const STALE_AFTER_MS = 3 * 60 * 1000;
+export const STALE_AFTER_MS = 3 * 60 * 1000;
 const KEPT_SNAPSHOTS_PER_REPOSITORY = 3;
 const MAX_ERROR_MESSAGE_LENGTH = 500;
 
@@ -55,16 +56,26 @@ function fallbackRepositorySummary(report: AnalysisReportStatusRow): RepositoryS
   };
 }
 
-async function buildReportDto(report: AnalysisReportStatusRow): Promise<AnalysisReportDto> {
-  let repository = fallbackRepositorySummary(report);
+type ReportDtoOverrides = {
+  repository?: RepositorySummary;
+  snapshot?: SnapshotSummary | null;
+};
 
-  if (report.repositoryId) {
+export async function buildReportDto(
+  report: AnalysisReportStatusRow,
+  overrides: ReportDtoOverrides = {},
+): Promise<AnalysisReportDto> {
+  let repository = overrides.repository ?? fallbackRepositorySummary(report);
+
+  if (!overrides.repository && report.repositoryId) {
     const storedRepository = await getRepositorySummary(report.repositoryId);
     if (storedRepository) repository = storedRepository;
   }
 
   let snapshot: SnapshotSummary | null = null;
-  if (report.snapshotId) {
+  if (overrides.snapshot !== undefined) {
+    snapshot = overrides.snapshot;
+  } else if (report.snapshotId) {
     const storedSnapshot = await getSnapshotSummaryById(report.snapshotId);
     if (storedSnapshot) {
       snapshot = {
@@ -138,6 +149,22 @@ export async function getAnalysisStatus(
   return buildReportDto(report);
 }
 
+async function completeReportWithAnalysis(reportId: string, snapshotId: string): Promise<void> {
+  await updateAnalysisReport(reportId, { stage: "analyzing" });
+  const result = await runAnalysisForStoredSnapshot(snapshotId);
+
+  await updateAnalysisReport(reportId, {
+    status: "completed",
+    stage: "completed",
+    snapshotId,
+    result,
+    analyzerVersion: result.analyzerVersion,
+    completedAt: new Date(),
+    errorCode: null,
+    errorMessage: null,
+  });
+}
+
 export async function processAnalysisReport(reportId: string): Promise<void> {
   try {
     const claimed = await claimQueuedReportForProcessing(reportId);
@@ -180,14 +207,7 @@ export async function processAnalysisReport(reportId: string): Promise<void> {
 
     const existingSnapshot = await getSnapshotSummaryByCommit(repository.id, commitSha);
     if (existingSnapshot) {
-      await updateAnalysisReport(reportId, {
-        status: "completed",
-        stage: "completed",
-        snapshotId: existingSnapshot.id,
-        completedAt: new Date(),
-        errorCode: null,
-        errorMessage: null,
-      });
+      await completeReportWithAnalysis(reportId, existingSnapshot.id);
       return;
     }
 
@@ -210,14 +230,7 @@ export async function processAnalysisReport(reportId: string): Promise<void> {
       treeTruncated: extracted.treeTruncated,
     });
 
-    await updateAnalysisReport(reportId, {
-      status: "completed",
-      stage: "completed",
-      snapshotId: snapshot.id,
-      completedAt: new Date(),
-      errorCode: null,
-      errorMessage: null,
-    });
+    await completeReportWithAnalysis(reportId, snapshot.id);
 
     try {
       await pruneRepositorySnapshots(repository.id, KEPT_SNAPSHOTS_PER_REPOSITORY, snapshot.id);

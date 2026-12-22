@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   quality:
-    name: Format, lint, typecheck & build
+    name: Format, lint, typecheck, test & build
     runs-on: ubuntu-latest
     env:
       NEXT_TELEMETRY_DISABLED: "1"
@@ -45,6 +45,9 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
 
       - name: Build
         run: pnpm build

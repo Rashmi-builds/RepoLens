@@ -1,16 +1,18 @@
 # Tests
 
-Testing is introduced as the corresponding stages are implemented.
+Run all tests with `pnpm test` (or `pnpm test:watch` while developing). Vitest runs in a Node environment with `@/` aliased to `src/` and a small `server-only` stub so server modules can be tested without a framework runtime.
 
-| Folder         | Purpose                                                                                           | Planned tooling |
-| -------------- | ------------------------------------------------------------------------------------------------- | --------------- |
-| `unit/`        | Pure functions: URL parsing, tech detection, scoring, tree building, secret redaction, AI schemas | Vitest          |
-| `integration/` | Analysis pipeline with mocked GitHub/AI adapters and recorded fixtures                            | Vitest + MSW    |
-| `e2e/`         | Landing, analysis progress, report, and history flows                                             | Playwright      |
-| `fixtures/`    | Small recorded repository manifests and analysis snapshots                                        | JSON/TS         |
+| Folder         | Purpose                                                                                            | Tooling              |
+| -------------- | -------------------------------------------------------------------------------------------------- | -------------------- |
+| `unit/`        | Pure functions: deterministic analysis rules, stack/structure detection, scoring, source filtering | Vitest               |
+| `integration/` | Service orchestration with mocked database/GitHub adapters and fixture snapshots                   | Vitest + `vi.mock`   |
+| `e2e/`         | Landing, analysis progress, report, and history flows                                              | Playwright (planned) |
+| `fixtures/`    | Small reviewable snapshot fixtures                                                                 | TypeScript           |
+| `stubs/`       | Test-only aliases (for example `server-only`)                                                      | TypeScript           |
 
 Guidelines:
 
-- Never call the real GitHub or AI APIs from tests.
-- Keep fixtures small and reviewable.
+- Never call the real GitHub, database, or AI APIs from tests.
+- Keep fixtures small and derived from realistic manifest/source files.
+- Every finding expectation should verify its evidence file path.
 - Add a regression test for every bug fixed in the analysis engine.

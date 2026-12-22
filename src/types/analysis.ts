@@ -1,3 +1,5 @@
+import type { ReportAnalysisState } from "@/types/report-analysis";
+
 export const ANALYSIS_STATUSES = ["queued", "processing", "completed", "failed"] as const;
 
 export type AnalysisStatus = (typeof ANALYSIS_STATUSES)[number];
@@ -8,6 +10,7 @@ export const ANALYSIS_STAGES = [
   "downloading_archive",
   "extracting_sources",
   "saving_snapshot",
+  "analyzing",
   "completed",
 ] as const;
 
@@ -48,6 +51,17 @@ export type SnapshotSummary = {
   treeTruncated: boolean;
 };
 
+export type SnapshotFileEntry = {
+  path: string;
+  size: number;
+};
+
+export type SnapshotDetail = SnapshotSummary & {
+  tree: SnapshotTreeEntry[];
+  sourceFiles: SnapshotFileEntry[];
+  fetchedAt: string;
+};
+
 export type AnalysisReportError = {
   code: string;
   message: string;
@@ -65,6 +79,12 @@ export type AnalysisReportDto = {
   updatedAt: string;
   startedAt: string | null;
   completedAt: string | null;
+};
+
+export type ReportPageData = {
+  report: AnalysisReportDto;
+  snapshot: SnapshotDetail | null;
+  analysis: ReportAnalysisState;
 };
 
 export type CreateAnalysisRequest = {

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
@@ -12,16 +13,17 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ANALYSIS_STAGE_LABELS } from "@/lib/analysis-status";
 import {
   EMPTY_REPOSITORY_URL_MESSAGE,
   INVALID_REPOSITORY_URL_MESSAGE,
   LONG_REPOSITORY_URL_MESSAGE,
   parseGitHubRepositoryUrl,
 } from "@/lib/repository-url";
+import { formatBytes, formatCount } from "@/lib/report-format";
 import { cn } from "@/lib/utils";
 import type {
   AnalysisReportDto,
-  AnalysisStage,
   ApiErrorResponse,
   CreateAnalysisResponse,
   GetAnalysisResponse,
@@ -30,15 +32,6 @@ import type {
 const POLL_INTERVAL_MS = 1_500;
 const MAX_CONSECUTIVE_POLL_FAILURES = 3;
 const POLL_TIMEOUT_MS = 4 * 60 * 1_000;
-
-const STAGE_LABELS: Record<AnalysisStage, string> = {
-  queued: "Queued for analysis…",
-  fetching_repository: "Fetching repository details from GitHub…",
-  downloading_archive: "Downloading the repository archive…",
-  extracting_sources: "Inspecting files safely in memory…",
-  saving_snapshot: "Saving the repository snapshot…",
-  completed: "Analysis ready",
-};
 
 type Feedback = {
   tone: "error" | "info";
@@ -97,16 +90,6 @@ function getApiError(value: unknown): ApiErrorResponse["error"] | null {
     retryable: candidate.retryable === true,
     ...(typeof candidate.field === "string" ? { field: candidate.field } : {}),
   };
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatCount(count: number, singular: string, plural: string): string {
-  return `${count.toLocaleString("en-US")} ${count === 1 ? singular : plural}`;
 }
 
 export function AnalyzeForm() {
@@ -434,7 +417,7 @@ export function AnalyzeForm() {
           />
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{report.repository.fullName}</p>
-            <p className="text-xs text-muted-foreground">{STAGE_LABELS[report.stage]}</p>
+            <p className="text-xs text-muted-foreground">{ANALYSIS_STAGE_LABELS[report.stage]}</p>
           </div>
         </div>
       ) : null}
@@ -469,6 +452,14 @@ export function AnalyzeForm() {
                   The file tree was truncated to stay within Stage 2 limits.
                 </p>
               ) : null}
+              <div className="mt-3">
+                <Button asChild size="sm" variant="outline">
+                  <Link href={`/report/${report.id}`}>
+                    View repository report
+                    <ArrowRight aria-hidden="true" className="size-3.5" />
+                  </Link>
+                </Button>
+              </div>
             </div>
           </div>
         </section>

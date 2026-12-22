@@ -4,14 +4,14 @@ This directory contains backend-only code. Nothing in `src/server` may be import
 
 ## Modules
 
-| Folder      | Stage | Responsibility                                                                             |
-| ----------- | ----- | ------------------------------------------------------------------------------------------ |
-| `github/`   | 2     | Octokit client, repository metadata, tarball download, bounded in-memory extraction        |
-| `db/`       | 2     | Drizzle schema, client, queries, and generated SQL migrations                              |
-| `services/` | 2     | Orchestration for queued analyses, ingestion progress, snapshots, and stale-job recovery   |
-| `http/`     | 2     | Error mapping, request validation, signed anonymous sessions (rate limiting arrives later) |
-| `analysis/` | 3     | Deterministic engine: language stats, tech stack, structure, quality, issues, scoring      |
-| `ai/`       | 4     | Provider adapter, prompts, Zod output schemas, context selection                           |
+| Folder      | Stage | Responsibility                                                                                         |
+| ----------- | ----- | ------------------------------------------------------------------------------------------------------ |
+| `github/`   | 2     | Octokit client, repository metadata, tarball download, bounded in-memory extraction                    |
+| `db/`       | 2     | Drizzle schema, client, queries, and generated SQL migrations                                          |
+| `services/` | 2–3   | Orchestration for queued analyses, deterministic analysis persistence, report data, stale-job recovery |
+| `http/`     | 2     | Error mapping, request validation, signed anonymous sessions (rate limiting arrives later)             |
+| `analysis/` | 3     | Deterministic engine: language stats, tech stack, structure, quality rules, scoring                    |
+| `ai/`       | 4     | Provider adapter, prompts, Zod output schemas, context selection                                       |
 
 ## Boundary rules
 
@@ -19,7 +19,15 @@ This directory contains backend-only code. Nothing in `src/server` may be import
 2. **Pure analysis functions.** `analysis/` must not import Next.js, database, or network modules.
 3. **No repository execution.** Downloaded archives are parsed as text only; dependencies are never installed and code is never executed.
 4. **Secrets stay here.** Server environment variables are read through `src/env.ts` and never exposed to the client.
-5. **Versioned snapshots.** Persisted reports include columns for analyzer version, prompt version, and AI model; Stage 2 leaves them null until Stages 3/4 populate them.
+5. **Versioned snapshots.** Persisted reports include columns for analyzer version, prompt version, and AI model. Stage 3 populates `result` and `analyzer_version`; AI fields remain null until Stage 4.
+
+## Stage 3 analysis flow
+
+- `processAnalysisReport` transitions a report to stage `analyzing` after saving or reusing a stored snapshot, then calls `runAnalysisForStoredSnapshot`. That service re-reads the snapshot by id through `getSnapshotDetailById`, runs the pure `analyzeSnapshot` engine, validates the shape, and returns the result for persistence with `analyzer_version`.
+- `runAnalysisForStoredSnapshot` converts failures into a safe `status: "failed"` analysis result. The outer report remains `completed` with its stored snapshot, so ingestion work is preserved and the user can retry.
+- `runDeterministicAnalysisForReport` supports legacy completed reports with `result = null`. It requires both report id and session id, re-checks ownership through `getAnalysisReportDetailForSession`, and is exposed through the session-scoped server action used by the report page.
+- `analysis/` is pure and framework-free: it receives only `tree` and `sourceFiles` from a stored snapshot, never request data. Its Zod result schema in `result-schema.ts` enforces that every finding has a non-empty evidence path.
+- Results are persisted as JSONB with explicit coverage limitations (retained files, truncated trees, no retained code). Deterministic scoring and rule findings cover only retained text files; vendored/build/generated/binary files and lockfiles remain excluded.
 
 ## Stage 2 request flow
 

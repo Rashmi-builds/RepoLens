@@ -2,7 +2,7 @@
 
 **AI-powered GitHub repository analyzer.** Paste a public repository URL and get a clear report on its technology stack, code quality, structure, and potential issues.
 
-> **Status:** Stage 2 complete — live GitHub ingestion, bounded archive inspection, Neon/Drizzle persistence, and the progress API. Complete the [Stage 2 local setup](#stage-2-local-setup-neon-free) to run live analysis locally.
+> **Status:** Stage 3 complete — live GitHub ingestion, bounded archive inspection, Neon/Drizzle persistence, the progress API, and deterministic snapshot analysis with transparent scoring. AI insights arrive in Stage 4. Complete the [Stage 2 local setup](#stage-2-local-setup-neon-free) to run it locally.
 
 ## Tech stack
 
@@ -19,22 +19,23 @@
 - HMAC-signed anonymous session cookie for report ownership
 - Responsive landing page with dark-first theme, saved light mode, and reduced-motion support
 - ESLint 9, Prettier, EditorConfig
+- Vitest for deterministic engine and service tests
 - pnpm, GitHub Actions CI
 
-> **Free-tier only:** RepoLens is a student learning project with a ₹0 budget. Stage 2 uses Neon's Free plan (no credit card) and anonymous GitHub access by default (60 requests/hour per IP). No paid APIs, paid hosting, or Upstash are required.
+> **Free-tier only:** RepoLens is a student learning project with a ₹0 budget. Stages 2–3 use Neon's Free plan (no credit card) and anonymous GitHub access by default (60 requests/hour per IP). No paid APIs, paid hosting, or Upstash are required.
 
 > **Bundler note:** scripts use the bundled Webpack (`next dev --webpack`, `next build --webpack`). Next.js 16's Turbopack requires native SWC bindings, which some managed machines block with Application Control policies. `@next/swc-wasm-nodejs` is installed so the WebAssembly SWC fallback is always available.
 
 **Planned for feature stages**
 
-| Area            | Choice                                            |
-| --------------- | ------------------------------------------------- |
-| Animation       | Motion                                            |
-| Charts          | Recharts                                          |
-| AI              | Vercel AI SDK + structured Zod outputs            |
-| Static analysis | TypeScript compiler API, secretlint, OSV.dev      |
-| Rate limiting   | Upstash Redis (in-memory fallback in development) |
-| Testing         | Vitest, Testing Library, Playwright, MSW          |
+| Area            | Choice                                              |
+| --------------- | --------------------------------------------------- |
+| Animation       | Motion                                              |
+| Charts          | Recharts                                            |
+| AI              | Vercel AI SDK + structured Zod outputs              |
+| Static analysis | TypeScript compiler API, secretlint, OSV.dev        |
+| Rate limiting   | Upstash Redis (in-memory fallback in development)   |
+| Testing         | Testing Library, Playwright, MSW (on top of Vitest) |
 
 ## Architecture
 
@@ -128,6 +129,8 @@ Stage 2 requires a PostgreSQL database and a session secret. Both stay local in 
 | `pnpm start`        | Serve the production build                                      |
 | `pnpm lint`         | Run ESLint                                                      |
 | `pnpm typecheck`    | Run `tsc --noEmit`                                              |
+| `pnpm test`         | Run Vitest unit and service integration tests                   |
+| `pnpm test:watch`   | Run Vitest in watch mode                                        |
 | `pnpm format`       | Format the project with Prettier                                |
 | `pnpm format:check` | Verify formatting without writing                               |
 | `pnpm db:generate`  | Generate a new SQL migration from the Drizzle schema            |
@@ -157,11 +160,21 @@ Never commit `.env.local` or real credentials. Only `.env.example` is tracked. I
 
 - `POST /api/analyses` validates `{ "url": "https://github.com/owner/repo" }`, creates a queued report owned by the signed anonymous session cookie, returns `202`, and starts ingestion after the response using Next.js `after()`.
 - `GET /api/analyses/[id]` returns only status, stage, safe error, and a compact summary for the polling session. It never returns source contents or snapshot JSON.
+- `GET /report/[id]` is a session-scoped report page. It loads the actual repository metadata, stored snapshot file inventory (paths and sizes only), and persisted deterministic analysis result from Neon. It renders language stats, detected stack, project structure, rule-based findings with file-path evidence, and the transparent score. Completed Stage 2 reports that have a snapshot but no stored result show a manual "Run deterministic analysis" action. Source contents never leave the server, and AI insights are not part of Stage 3.
 - Anonymous sessions are signed with HMAC-SHA256, stored in an `HttpOnly`/`SameSite=Lax` cookie, `Secure` when `NEXT_PUBLIC_APP_URL` is HTTPS, and expire after 30 days.
 - Repositories reported as private are rejected even when a token is configured. Rate-limit responses explain the wait time and mention the optional token without retrying.
 - Ingestion runs in the Node.js runtime, inspects tarballs in memory only, rejects traversal/absolute paths and links, skips binaries, lockfiles, minified files, and vendor/build directories, and stores a bounded source snapshot.
 - `after()` is best-effort rather than a durable queue (fine for Stage 2 local use). If a queued/processing report stops updating for 3 minutes, the next status poll marks it failed safely so it can be retried.
 - Stale-run recovery, small request body limits (`8 KB`), and database timeouts are built in. Missing or invalid configuration maps to `503 SERVICE_NOT_CONFIGURED`, and a missing schema (`42P01`/`42703`) maps to `503 DATABASE_NOT_MIGRATED`. Full rate limiting arrives with Upstash in Stage 6/7.
+
+### Stage 3 deterministic analysis
+
+- The pure engine in `src/server/analysis/` receives only the stored snapshot `tree` and `sourceFiles`. Never request-supplied source. The service layer re-reads `repository_snapshots`, runs the engine, and persists the JSONB result plus `analyzer_version`; `ai_model` and `prompt_version` remain `null`.
+- Stack detection uses local static mappings of real manifest contents and config paths. GitHub's `primaryLanguage` is never used as evidence. The Stage 3 manifest allowlist adds `go.mod`, `go.work`, Gradle build/settings files, `gradle.properties`, `*.csproj`, and `Directory.Build.*` files without changing existing extraction filters.
+- Project structure summarizes stored tree paths (top-level directories, depth, test and documentation counts, CI/container config, monorepo indicators). Language stats use stored source paths and sizes.
+- Quality rules are narrow line/lexical checks with file-path evidence: `js/eval`, `js/debugger`, `js/ts-ignore`, `js/eslint-disable`, `js/console-log`, `quality/todo-marker`, `quality/large-source-file`, `dependencies/wildcard-version`, and `testing/missing-test-script`.
+- Scoring is transparent: start at 100, deduct 15 for high findings, 8 for medium, 3 for low, and 0 for info, with a maximum 30-point deduction per rule and every deduction recorded. If no retained source code files exist, `score.value` is `null` with an explicit reason. Findings are capped at 20 per rule and 100 total, and excerpts redact common secret-like tokens.
+- Analysis failures are stored as a safe failed result while the completed ingestion report and snapshot are preserved. The report UI distinguishes `completed`, `failed`, and `not_run`, and the manual run action re-checks session ownership and reads only the stored snapshot (no GitHub request). The engine does not run dependency installs, code, or AI models and is not a full security audit.
 
 ## Project structure
 
@@ -197,7 +210,7 @@ Never commit `.env.local` or real credentials. Only `.env.example` is tracked. I
 | 0     | Foundation: scaffold, design primitives, tooling, CI          | Complete |
 | 1     | Design system, app shell, landing page                        | Complete |
 | 2     | GitHub ingestion, archive analysis, persistence, progress API | Complete |
-| 3     | Deterministic analysis engine and scoring                     | Planned  |
+| 3     | Deterministic analysis engine and scoring                     | Complete |
 | 4     | AI insights with structured outputs                           | Planned  |
 | 5     | Report experience                                             | Planned  |
 | 6     | Dashboard and analysis history                                | Planned  |

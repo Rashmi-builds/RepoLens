@@ -8,6 +8,7 @@ import type {
   RepositoryRow,
   RepositorySnapshotInsert,
 } from "@/server/db/schema";
+import type { SnapshotSourceFile, SnapshotTreeEntry } from "@/types/analysis";
 import { analysisReports, repositories, repositorySnapshots } from "@/server/db/schema";
 
 import { getDb } from "./client";
@@ -41,6 +42,12 @@ export type SnapshotSummaryRow = {
   treeTruncated: boolean;
 };
 
+export type SnapshotDetailRow = SnapshotSummaryRow & {
+  tree: SnapshotTreeEntry[];
+  sourceFiles: SnapshotSourceFile[];
+  fetchedAt: Date;
+};
+
 export type NewSnapshotValues = Omit<RepositorySnapshotInsert, "id" | "createdAt" | "fetchedAt">;
 
 export type AnalysisReportUpdate = Partial<
@@ -56,6 +63,8 @@ export type AnalysisReportUpdate = Partial<
     | "errorMessage"
     | "startedAt"
     | "completedAt"
+    | "result"
+    | "analyzerVersion"
   >
 >;
 
@@ -79,6 +88,21 @@ export type AnalysisReportStatusRow = Pick<
   AnalysisReportRow,
   keyof typeof ANALYSIS_REPORT_STATUS_COLUMNS
 >;
+
+const ANALYSIS_REPORT_DETAIL_COLUMNS = {
+  ...ANALYSIS_REPORT_STATUS_COLUMNS,
+  result: analysisReports.result,
+  analyzerVersion: analysisReports.analyzerVersion,
+  aiModel: analysisReports.aiModel,
+  promptVersion: analysisReports.promptVersion,
+};
+
+export type AnalysisReportDetailRow = AnalysisReportStatusRow & {
+  result: unknown | null;
+  analyzerVersion: string | null;
+  aiModel: string | null;
+  promptVersion: string | null;
+};
 
 const SNAPSHOT_SUMMARY_COLUMNS = {
   id: repositorySnapshots.id,
@@ -173,6 +197,18 @@ export async function getAnalysisReportForSession(
   return row;
 }
 
+export async function getAnalysisReportDetailForSession(
+  id: string,
+  sessionId: string,
+): Promise<AnalysisReportDetailRow | undefined> {
+  const [row] = await getDb()
+    .select(ANALYSIS_REPORT_DETAIL_COLUMNS)
+    .from(analysisReports)
+    .where(and(eq(analysisReports.id, id), eq(analysisReports.sessionId, sessionId)))
+    .limit(1);
+  return row;
+}
+
 export async function claimQueuedReportForProcessing(
   id: string,
 ): Promise<AnalysisReportRow | undefined> {
@@ -256,6 +292,24 @@ export async function getSnapshotSummaryById(
 ): Promise<SnapshotSummaryRow | undefined> {
   const [row] = await getDb()
     .select(SNAPSHOT_SUMMARY_COLUMNS)
+    .from(repositorySnapshots)
+    .where(eq(repositorySnapshots.id, snapshotId))
+    .limit(1);
+  return row;
+}
+
+export async function getSnapshotDetailById(
+  snapshotId: string,
+): Promise<SnapshotDetailRow | undefined> {
+  // Full snapshot detail (including source contents) stays server-side and is
+  // never selected by the public status API.
+  const [row] = await getDb()
+    .select({
+      ...SNAPSHOT_SUMMARY_COLUMNS,
+      tree: repositorySnapshots.tree,
+      sourceFiles: repositorySnapshots.sourceFiles,
+      fetchedAt: repositorySnapshots.fetchedAt,
+    })
     .from(repositorySnapshots)
     .where(eq(repositorySnapshots.id, snapshotId))
     .limit(1);

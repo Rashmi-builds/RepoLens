@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Menu, X } from "lucide-react";
 
@@ -8,9 +9,9 @@ import { GitHubIcon, Logo, REPOSITORY_URL } from "@/components/shared/logo";
 import { Button } from "@/components/ui/button";
 
 const navigation = [
-  { label: "Features", href: "#features" },
-  { label: "How it works", href: "#how-it-works" },
-  { label: "Preview", href: "#preview" },
+  { label: "Features", href: "/#features" },
+  { label: "How it works", href: "/#how-it-works" },
+  { label: "Preview", href: "/#preview" },
 ];
 
 export function SiteHeader() {
@@ -38,13 +39,13 @@ export function SiteHeader() {
 
         <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
           {navigation.map((item) => (
-            <a
+            <Link
               key={item.href}
               href={item.href}
               className="rounded-lg px-3.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               {item.label}
-            </a>
+            </Link>
           ))}
         </nav>
 
@@ -66,7 +67,7 @@ export function SiteHeader() {
             size="sm"
             className="ml-1 hidden h-9 rounded-xl bg-foreground px-3.5 text-background hover:bg-foreground/85 sm:inline-flex"
           >
-            <a href="#preview">View demo</a>
+            <Link href="/#preview">View demo</Link>
           </Button>
 
           <Button
@@ -99,14 +100,14 @@ export function SiteHeader() {
             className="mx-auto flex w-full max-w-7xl flex-col gap-1 px-5 py-4 sm:px-8"
           >
             {navigation.map((item) => (
-              <a
+              <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setIsMenuOpen(false)}
                 className="flex h-11 items-center rounded-xl px-3 text-[15px] font-medium text-foreground/85 transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 {item.label}
-              </a>
+              </Link>
             ))}
             <div className="my-2 h-px bg-border/70" />
             <a

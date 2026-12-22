@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { BrandMark, REPOSITORY_URL } from "@/components/shared/logo";
 import { Badge } from "@/components/ui/badge";
 
@@ -11,9 +13,9 @@ const linkGroups: { title: string; links: FooterLink[] }[] = [
   {
     title: "Product",
     links: [
-      { label: "Features", href: "#features" },
-      { label: "How it works", href: "#how-it-works" },
-      { label: "Report preview", href: "#preview" },
+      { label: "Features", href: "/#features" },
+      { label: "How it works", href: "/#how-it-works" },
+      { label: "Report preview", href: "/#preview" },
     ],
   },
   {
@@ -38,15 +40,15 @@ export function SiteFooter() {
       />
       <div className="mx-auto grid w-full max-w-7xl gap-10 px-5 py-12 sm:px-8 lg:grid-cols-[1.5fr_1fr_1fr] lg:gap-16 lg:px-10 lg:py-16">
         <div className="max-w-sm">
-          <a
-            href="#top"
+          <Link
+            href="/#top"
             className="inline-flex items-center gap-2.5 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             <BrandMark />
             <span className="text-[17px] font-semibold tracking-[-0.02em] text-foreground">
               RepoLens
             </span>
-          </a>
+          </Link>
           <p className="mt-4 text-sm leading-6 text-muted-foreground">
             AI-assisted repository intelligence for developers who want clarity before they dive
             into the code.
@@ -69,17 +71,21 @@ export function SiteFooter() {
               <ul className="mt-4 space-y-3">
                 {group.links.map((link) => (
                   <li key={link.label}>
-                    <a
-                      href={link.href}
-                      target={link.external ? "_blank" : undefined}
-                      rel={link.external ? "noreferrer" : undefined}
-                      className={linkClassName}
-                    >
-                      {link.label}
-                      {link.external ? (
+                    {link.external ? (
+                      <a
+                        href={link.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={linkClassName}
+                      >
+                        {link.label}
                         <span className="sr-only"> (opens in a new tab)</span>
-                      ) : null}
-                    </a>
+                      </a>
+                    ) : (
+                      <Link href={link.href} className={linkClassName}>
+                        {link.label}
+                      </Link>
+                    )}
                   </li>
                 ))}
               </ul>
