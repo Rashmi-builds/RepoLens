@@ -19,6 +19,7 @@ import type {
   SnapshotSourceFile,
   SnapshotTreeEntry,
 } from "@/types/analysis";
+import type { StoredAiInsights } from "@/types/ai-insights";
 
 export const analysisStatusEnum = pgEnum("analysis_status", [
   "queued",
@@ -106,6 +107,7 @@ export const analysisReports = pgTable(
     result: jsonb("result"),
     aiModel: text("ai_model"),
     promptVersion: text("prompt_version"),
+    aiInsights: jsonb("ai_insights").$type<StoredAiInsights | null>(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

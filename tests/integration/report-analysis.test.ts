@@ -124,6 +124,7 @@ describe("report analysis service", () => {
     expect((patch.result as { status: string }).status).toBe("completed");
     expect(patch).not.toHaveProperty("aiModel");
     expect(patch).not.toHaveProperty("promptVersion");
+    expect(patch).not.toHaveProperty("aiInsights");
   });
 
   it("does not mutate missing, unauthorized, or active reports", async () => {

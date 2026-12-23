@@ -4,14 +4,14 @@ This directory contains backend-only code. Nothing in `src/server` may be import
 
 ## Modules
 
-| Folder      | Stage | Responsibility                                                                                         |
-| ----------- | ----- | ------------------------------------------------------------------------------------------------------ |
-| `github/`   | 2     | Octokit client, repository metadata, tarball download, bounded in-memory extraction                    |
-| `db/`       | 2     | Drizzle schema, client, queries, and generated SQL migrations                                          |
-| `services/` | 2–3   | Orchestration for queued analyses, deterministic analysis persistence, report data, stale-job recovery |
-| `http/`     | 2     | Error mapping, request validation, signed anonymous sessions (rate limiting arrives later)             |
-| `analysis/` | 3     | Deterministic engine: language stats, tech stack, structure, quality rules, scoring                    |
-| `ai/`       | 4     | Provider adapter, prompts, Zod output schemas, context selection                                       |
+| Folder      | Stage | Responsibility                                                                                                          |
+| ----------- | ----- | ----------------------------------------------------------------------------------------------------------------------- |
+| `github/`   | 2     | Octokit client, repository metadata, tarball download, bounded in-memory extraction                                     |
+| `db/`       | 2     | Drizzle schema, client, queries, and generated SQL migrations                                                           |
+| `services/` | 2–4   | Orchestration for queued analyses, deterministic analysis persistence, AI explanations, report data, stale-job recovery |
+| `http/`     | 2     | Error mapping, request validation, signed anonymous sessions (rate limiting arrives later)                              |
+| `analysis/` | 3     | Deterministic engine: language stats, tech stack, structure, quality rules, scoring                                     |
+| `ai/`       | 4     | Provider config/adapter, Ollama preflight, prompts, strict Zod output schema, bounded context, state resolution         |
 
 ## Boundary rules
 
@@ -19,7 +19,17 @@ This directory contains backend-only code. Nothing in `src/server` may be import
 2. **Pure analysis functions.** `analysis/` must not import Next.js, database, or network modules.
 3. **No repository execution.** Downloaded archives are parsed as text only; dependencies are never installed and code is never executed.
 4. **Secrets stay here.** Server environment variables are read through `src/env.ts` and never exposed to the client.
-5. **Versioned snapshots.** Persisted reports include columns for analyzer version, prompt version, and AI model. Stage 3 populates `result` and `analyzer_version`; AI fields remain null until Stage 4.
+5. **Versioned snapshots.** Persisted reports include columns for analyzer version, prompt version, AI model, and the nullable `ai_insights` JSONB state. Stage 3 populates `result` and `analyzer_version`; Stage 4 populates `ai_model` and `prompt_version` only after successful AI generation.
+
+## Stage 4 AI explanation flow
+
+- `GET /report/[id]` resolves a read-only `AiInsightsState` alongside the deterministic analysis. AI UI renders only when deterministic analysis is completed; ingestion (`processAnalysisReport`) never calls an AI provider.
+- `src/server/ai/config.ts` tolerantly parses optional `AI_PROVIDER`, `AI_MODEL`, and `AI_API_KEY` without throwing. `ollama` is the recommended free local provider and needs no key; `google`, `openrouter`, and `groq` are optional free-tier alternatives with fixed endpoints. Provider values are limited to 32 characters and model values to 200 characters; OpenRouter model IDs must end in `:free`. Unsupported/legacy provider names, non-free OpenRouter models, oversized values, and incomplete config become safe UI states, never report failures. Google and Groq free-tier availability is controlled by the provider and cannot be guaranteed by RepoLens; paid billing, paid models, and paid API services are never enabled.
+- `src/server/ai/context.ts` builds a bounded payload from deterministic result metadata and at most 10 findings (ordered by severity, rule, path, finding id). It excludes source content, evidence excerpts, and the score. `src/server/ai/prompt.ts` pins `AI_PROMPT_VERSION` and instructs the model to treat supplied data as untrusted and to return JSON only.
+- `src/server/ai/provider.ts` uses one OpenAI-compatible `fetch` adapter with timeouts that stay active through the full response body and safe error mapping (no provider bodies, API keys, or raw exceptions in errors). For Ollama it briefly checks `GET http://localhost:11434/api/tags` (cached ~15s, short timeout) and verifies the configured model, normalizing `:latest`; it never pulls or warm-starts models. Timeouts and 5xx responses map to smaller-model/memory guidance.
+- `src/server/ai/validate.ts` runs a strict Zod schema (rejecting extra keys like `score` or `findings`) and verifies every `findingId` is one of the supplied IDs with no duplicates. Invalid output becomes a safe stored failed state.
+- `generateAiInsightsForReport` is manual and session-scoped (`getAnalysisReportDetailForSession` re-checks ownership via the server action). Concurrent requests for the same report/session share one in-flight promise. Successful runs store `ai_insights` plus `ai_model`/`prompt_version`; failures store only a safe failed state and never modify `result` or `analyzer_version`. Cached completed results become stale when analyzer version, prompt version, provider, or model changes. Stored completed insights stay visible in the report UI even if AI configuration is later removed; when analyzer or prompt versions differ they render as stale without a regenerate action.
+- The Stage 4 migration adds the nullable `analysis_reports.ai_insights` JSONB column. It is required before using the Stage 4 report UI and is not applied automatically by tests or builds.
 
 ## Stage 3 analysis flow
 

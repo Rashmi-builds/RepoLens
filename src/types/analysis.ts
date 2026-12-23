@@ -1,3 +1,4 @@
+import type { AiInsightsState } from "@/types/ai-insights";
 import type { ReportAnalysisState } from "@/types/report-analysis";
 
 export const ANALYSIS_STATUSES = ["queued", "processing", "completed", "failed"] as const;
@@ -85,6 +86,7 @@ export type ReportPageData = {
   report: AnalysisReportDto;
   snapshot: SnapshotDetail | null;
   analysis: ReportAnalysisState;
+  aiInsights: AiInsightsState;
 };
 
 export type CreateAnalysisRequest = {

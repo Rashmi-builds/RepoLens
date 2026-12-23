@@ -177,6 +177,7 @@ describe("processAnalysisReport deterministic analysis integration", () => {
     expect(result.findings.length).toBeGreaterThan(0);
     expect(finalPatch).not.toHaveProperty("aiModel");
     expect(finalPatch).not.toHaveProperty("promptVersion");
+    expect(finalPatch).not.toHaveProperty("aiInsights");
   });
 
   it("runs analysis on a reused stored snapshot before completing the report", async () => {

@@ -65,6 +65,9 @@ export type AnalysisReportUpdate = Partial<
     | "completedAt"
     | "result"
     | "analyzerVersion"
+    | "aiModel"
+    | "promptVersion"
+    | "aiInsights"
   >
 >;
 
@@ -95,6 +98,7 @@ const ANALYSIS_REPORT_DETAIL_COLUMNS = {
   analyzerVersion: analysisReports.analyzerVersion,
   aiModel: analysisReports.aiModel,
   promptVersion: analysisReports.promptVersion,
+  aiInsights: analysisReports.aiInsights,
 };
 
 export type AnalysisReportDetailRow = AnalysisReportStatusRow & {
@@ -102,6 +106,7 @@ export type AnalysisReportDetailRow = AnalysisReportStatusRow & {
   analyzerVersion: string | null;
   aiModel: string | null;
   promptVersion: string | null;
+  aiInsights: unknown | null;
 };
 
 const SNAPSHOT_SUMMARY_COLUMNS = {

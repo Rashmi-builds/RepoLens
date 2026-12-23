@@ -2,7 +2,7 @@
 
 **AI-powered GitHub repository analyzer.** Paste a public repository URL and get a clear report on its technology stack, code quality, structure, and potential issues.
 
-> **Status:** Stage 3 complete — live GitHub ingestion, bounded archive inspection, Neon/Drizzle persistence, the progress API, and deterministic snapshot analysis with transparent scoring. AI insights arrive in Stage 4. Complete the [Stage 2 local setup](#stage-2-local-setup-neon-free) to run it locally.
+> **Status:** Stage 4 complete — live GitHub ingestion, bounded archive inspection, Neon/Drizzle persistence, the progress API, deterministic snapshot analysis with transparent scoring, and optional AI explanations of deterministic findings using free local Ollama (or optional free-tier providers). Complete the [Stage 2 local setup](#stage-2-local-setup-neon-free) and apply migrations to run it locally.
 
 ## Tech stack
 
@@ -17,12 +17,13 @@
 - [Octokit](https://github.com/octokit/octokit.js) for GitHub REST metadata and tarball downloads
 - `tar-stream` + Node `zlib` for bounded, in-memory archive inspection (nothing is written to disk or executed)
 - HMAC-signed anonymous session cookie for report ownership
+- Optional AI explanations via `fetch` + strict [Zod](https://zod.dev) validation: local Ollama by default, with optional free-tier Google AI Studio, OpenRouter, or Groq endpoints
 - Responsive landing page with dark-first theme, saved light mode, and reduced-motion support
 - ESLint 9, Prettier, EditorConfig
 - Vitest for deterministic engine and service tests
 - pnpm, GitHub Actions CI
 
-> **Free-tier only:** RepoLens is a student learning project with a ₹0 budget. Stages 2–3 use Neon's Free plan (no credit card) and anonymous GitHub access by default (60 requests/hour per IP). No paid APIs, paid hosting, or Upstash are required.
+> **Free-tier only:** RepoLens is a student learning project with a ₹0 budget. Stages 2–4 use Neon's Free plan (no credit card) and anonymous GitHub access by default (60 requests/hour per IP). AI explanations are optional and designed for free local Ollama; optional cloud providers are limited to free-tier keys. No paid APIs, paid hosting, or Upstash are required.
 
 > **Bundler note:** scripts use the bundled Webpack (`next dev --webpack`, `next build --webpack`). Next.js 16's Turbopack requires native SWC bindings, which some managed machines block with Application Control policies. `@next/swc-wasm-nodejs` is installed so the WebAssembly SWC fallback is always available.
 
@@ -32,7 +33,6 @@
 | --------------- | --------------------------------------------------- |
 | Animation       | Motion                                              |
 | Charts          | Recharts                                            |
-| AI              | Vercel AI SDK + structured Zod outputs              |
 | Static analysis | TypeScript compiler API, secretlint, OSV.dev        |
 | Rate limiting   | Upstash Redis (in-memory fallback in development)   |
 | Testing         | Testing Library, Playwright, MSW (on top of Vitest) |
@@ -141,18 +141,18 @@ Stage 2 requires a PostgreSQL database and a session secret. Both stay local in 
 
 Copy `.env.example` to `.env.local` and fill values privately. Build-time validation keeps every variable optional so CI and the static landing page work without secrets; required values are checked when an API request runs. Missing or invalid configuration returns a safe `503 SERVICE_NOT_CONFIGURED` response, and a missing database schema returns `503 DATABASE_NOT_MIGRATED`.
 
-| Variable                   | Stage | Purpose                                                                     |
-| -------------------------- | ----- | --------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_APP_URL`      | 0     | Canonical app URL and metadata base (defaults to `http://localhost:3000`)   |
-| `DATABASE_URL`             | 2     | Neon **pooled** PostgreSQL connection string used by the app at runtime     |
-| `DATABASE_URL_UNPOOLED`    | 2     | Neon **direct** connection string used only by Drizzle migrations/Studio    |
-| `GITHUB_TOKEN`             | 2     | Optional read-only public GitHub token; anonymous access is used when blank |
-| `SESSION_SECRET`           | 2     | Required 32+ character secret for signing the anonymous session cookie      |
-| `AI_PROVIDER`              | 4     | `openai`, `anthropic`, `google`, or `gateway`                               |
-| `AI_MODEL`                 | 4     | Model identifier for analysis                                               |
-| `AI_API_KEY`               | 4     | AI provider API key                                                         |
-| `UPSTASH_REDIS_REST_URL`   | 6/7   | Upstash Redis REST endpoint                                                 |
-| `UPSTASH_REDIS_REST_TOKEN` | 6/7   | Upstash Redis REST token                                                    |
+| Variable                   | Stage | Purpose                                                                                             |
+| -------------------------- | ----- | --------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_APP_URL`      | 0     | Canonical app URL and metadata base (defaults to `http://localhost:3000`)                           |
+| `DATABASE_URL`             | 2     | Neon **pooled** PostgreSQL connection string used by the app at runtime                             |
+| `DATABASE_URL_UNPOOLED`    | 2     | Neon **direct** connection string used only by Drizzle migrations/Studio                            |
+| `GITHUB_TOKEN`             | 2     | Optional read-only public GitHub token; anonymous access is used when blank                         |
+| `SESSION_SECRET`           | 2     | Required 32+ character secret for signing the anonymous session cookie                              |
+| `AI_PROVIDER`              | 4     | Optional: `ollama` (free local, recommended), or free-tier `google`, `openrouter`, `groq`           |
+| `AI_MODEL`                 | 4     | Model name for the selected provider (`llama3.2:3b`; max 200 chars; OpenRouter must end in `:free`) |
+| `AI_API_KEY`               | 4     | Key for an optional free-tier cloud provider; never needed for Ollama                               |
+| `UPSTASH_REDIS_REST_URL`   | 6/7   | Upstash Redis REST endpoint                                                                         |
+| `UPSTASH_REDIS_REST_TOKEN` | 6/7   | Upstash Redis REST token                                                                            |
 
 Never commit `.env.local` or real credentials. Only `.env.example` is tracked. If a service ever asks for a card or payment, stop and use a free alternative instead (for example, a local PostgreSQL database with the same `pg`/Drizzle code); never enter payment details.
 
@@ -160,7 +160,7 @@ Never commit `.env.local` or real credentials. Only `.env.example` is tracked. I
 
 - `POST /api/analyses` validates `{ "url": "https://github.com/owner/repo" }`, creates a queued report owned by the signed anonymous session cookie, returns `202`, and starts ingestion after the response using Next.js `after()`.
 - `GET /api/analyses/[id]` returns only status, stage, safe error, and a compact summary for the polling session. It never returns source contents or snapshot JSON.
-- `GET /report/[id]` is a session-scoped report page. It loads the actual repository metadata, stored snapshot file inventory (paths and sizes only), and persisted deterministic analysis result from Neon. It renders language stats, detected stack, project structure, rule-based findings with file-path evidence, and the transparent score. Completed Stage 2 reports that have a snapshot but no stored result show a manual "Run deterministic analysis" action. Source contents never leave the server, and AI insights are not part of Stage 3.
+- `GET /report/[id]` is a session-scoped report page. It loads the actual repository metadata, stored snapshot file inventory (paths and sizes only), and persisted deterministic analysis result from Neon. It renders language stats, detected stack, project structure, rule-based findings with file-path evidence, and the transparent score. Completed Stage 2 reports that have a snapshot but no stored result show a manual "Run deterministic analysis" action. Optional AI explanations are separate from the deterministic result and never affect findings or scoring. Source contents never leave the server.
 - Anonymous sessions are signed with HMAC-SHA256, stored in an `HttpOnly`/`SameSite=Lax` cookie, `Secure` when `NEXT_PUBLIC_APP_URL` is HTTPS, and expire after 30 days.
 - Repositories reported as private are rejected even when a token is configured. Rate-limit responses explain the wait time and mention the optional token without retrying.
 - Ingestion runs in the Node.js runtime, inspects tarballs in memory only, rejects traversal/absolute paths and links, skips binaries, lockfiles, minified files, and vendor/build directories, and stores a bounded source snapshot.
@@ -169,12 +169,32 @@ Never commit `.env.local` or real credentials. Only `.env.example` is tracked. I
 
 ### Stage 3 deterministic analysis
 
-- The pure engine in `src/server/analysis/` receives only the stored snapshot `tree` and `sourceFiles`. Never request-supplied source. The service layer re-reads `repository_snapshots`, runs the engine, and persists the JSONB result plus `analyzer_version`; `ai_model` and `prompt_version` remain `null`.
+- The pure engine in `src/server/analysis/` receives only the stored snapshot `tree` and `sourceFiles`. Never request-supplied source. The service layer re-reads `repository_snapshots`, runs the engine, and persists the JSONB result plus `analyzer_version`. Deterministic analysis leaves AI fields untouched; `ai_insights`, `ai_model`, and `prompt_version` are populated only after successful manual AI generation.
 - Stack detection uses local static mappings of real manifest contents and config paths. GitHub's `primaryLanguage` is never used as evidence. The Stage 3 manifest allowlist adds `go.mod`, `go.work`, Gradle build/settings files, `gradle.properties`, `*.csproj`, and `Directory.Build.*` files without changing existing extraction filters.
 - Project structure summarizes stored tree paths (top-level directories, depth, test and documentation counts, CI/container config, monorepo indicators). Language stats use stored source paths and sizes.
 - Quality rules are narrow line/lexical checks with file-path evidence: `js/eval`, `js/debugger`, `js/ts-ignore`, `js/eslint-disable`, `js/console-log`, `quality/todo-marker`, `quality/large-source-file`, `dependencies/wildcard-version`, and `testing/missing-test-script`.
 - Scoring is transparent: start at 100, deduct 15 for high findings, 8 for medium, 3 for low, and 0 for info, with a maximum 30-point deduction per rule and every deduction recorded. If no retained source code files exist, `score.value` is `null` with an explicit reason. Findings are capped at 20 per rule and 100 total, and excerpts redact common secret-like tokens.
 - Analysis failures are stored as a safe failed result while the completed ingestion report and snapshot are preserved. The report UI distinguishes `completed`, `failed`, and `not_run`, and the manual run action re-checks session ownership and reads only the stored snapshot (no GitHub request). The engine does not run dependency installs, code, or AI models and is not a full security audit.
+
+### Stage 4 AI explanations (optional, free local-first)
+
+AI explanations are optional and manually triggered from a completed deterministic report. Ingestion and deterministic analysis never call an AI provider. The AI feature only paraphrases the deterministic findings; it cannot add findings, change severities, or alter the score.
+
+1. **Primary ₹0 setup — Ollama (no account, API key, or payment):**
+   - Install [Ollama](https://ollama.com) for your OS and make sure it is running on `http://localhost:11434`.
+   - Pull a small model that fits your laptop, for example `ollama pull llama3.2:3b`. Smaller or lighter models are fine if memory is tight.
+   - In `.env.local` set `AI_PROVIDER=ollama` and `AI_MODEL=llama3.2:3b`, then restart `pnpm.cmd dev`.
+   - RepoLens checks `GET /api/tags` briefly before offering or running generation (results are cached for a few seconds). It never pulls models for you. If Ollama is unreachable, the model is missing, or the request times out / runs out of memory, the report clearly shows "AI explanations are unavailable" with guidance (start Ollama, install the model, or try a smaller model) while the deterministic report and score stay intact.
+
+2. **Optional free-tier cloud providers** (only if you already want one; free keys, no paid plan or card):
+   - `AI_PROVIDER=google` — Google AI Studio free-tier key. Free-tier availability is controlled by Google and cannot be guaranteed by RepoLens.
+   - `AI_PROVIDER=openrouter` — OpenRouter key with a model ID ending in `:free`; RepoLens rejects OpenRouter model IDs that do not end in `:free`.
+   - `AI_PROVIDER=groq` — Groq free-tier key. Free-tier availability is controlled by Groq and cannot be guaranteed by RepoLens.
+   - Set `AI_MODEL` and `AI_API_KEY` as well. `AI_MODEL` is limited to 200 characters and `AI_PROVIDER` to 32 characters; `AI_PROVIDER` must be one of the four listed values. Free tiers have their own rate limits, terms, and changing model availability. Only free-tier keys and models are supported: paid providers, paid billing, paid models, paid API services, and custom base URLs are not enabled. Keys stay server-side and are never returned to the browser, logged, stored in the database, or included in errors.
+
+3. **Database migration:** Stage 4 adds a nullable `ai_insights` JSONB column to `analysis_reports`. Generate/review the migration with `pnpm.cmd db:generate --name stage4_ai_insights` and apply it with `pnpm.cmd db:migrate` before using AI explanations. AI generation is unavailable until the column exists, but deterministic analysis is unaffected. This migration is not applied automatically.
+
+**Privacy and bounds:** AI prompts contain only repository owner/name, analyzer version, coverage counts and limitations, language/stack/structure summaries, and metadata for at most 10 deterministic findings (finding ID, rule ID, title, description, category, severity, path, and line). Source file contents, evidence excerpts, and the deterministic score are never sent. With Ollama, data stays on your computer; with an optional cloud provider, that metadata is sent to that provider under its terms. Responses must match a strict Zod schema — extra keys such as `score` or `findings`, unknown finding IDs, and duplicate finding IDs are rejected and saved as a safe failed state. Request timeouts cover the full provider response including the body. Cached AI results are marked stale when the analyzer version, prompt version, provider, or model changes. Stored completed AI explanations remain visible in the report UI even if AI configuration is later removed; if the analyzer version or prompt version has changed they are shown as stale without a regenerate action. A failed or unavailable AI state never changes the deterministic result.
 
 ## Project structure
 
@@ -211,7 +231,7 @@ Never commit `.env.local` or real credentials. Only `.env.example` is tracked. I
 | 1     | Design system, app shell, landing page                        | Complete |
 | 2     | GitHub ingestion, archive analysis, persistence, progress API | Complete |
 | 3     | Deterministic analysis engine and scoring                     | Complete |
-| 4     | AI insights with structured outputs                           | Planned  |
+| 4     | AI insights with structured outputs                           | Complete |
 | 5     | Report experience                                             | Planned  |
 | 6     | Dashboard and analysis history                                | Planned  |
 | 7     | Hardening, E2E tests, deployment                              | Planned  |

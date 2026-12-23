@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { AnalysisSection } from "@/components/report/analysis-section";
+import { AiInsightsSection } from "@/components/report/ai-insights-section";
 import { GitHubIcon } from "@/components/shared/logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -96,7 +97,7 @@ function FileTreeRow({ entry }: { entry: SnapshotTreeEntry }) {
 }
 
 export function ReportDashboard({ data }: { data: ReportPageData }) {
-  const { report, snapshot, analysis } = data;
+  const { report, snapshot, analysis, aiInsights } = data;
   const repository = report.repository;
   const status = statusPresentation(report.status);
   const isActive = isActiveAnalysisStatus(report.status);
@@ -253,11 +254,20 @@ export function ReportDashboard({ data }: { data: ReportPageData }) {
         ) : null}
 
         {isCompleted ? (
-          <AnalysisSection
-            analysis={analysis}
-            reportId={report.id}
-            canRunAnalysis={snapshot !== null}
-          />
+          <>
+            <AnalysisSection
+              analysis={analysis}
+              reportId={report.id}
+              canRunAnalysis={snapshot !== null}
+            />
+            {analysis.status === "completed" ? (
+              <AiInsightsSection
+                state={aiInsights}
+                reportId={report.id}
+                findings={analysis.result.findings}
+              />
+            ) : null}
+          </>
         ) : null}
       </div>
 

@@ -12,17 +12,17 @@ const optionalPostgresUrl = z.preprocess(
   z.url({ protocol: /^postgres(?:ql)?$/ }).optional(),
 );
 const optionalSecret = z.preprocess(emptyToUndefined, z.string().min(32).optional());
-const optionalProvider = z.preprocess(
-  emptyToUndefined,
-  z.enum(["openai", "anthropic", "google", "gateway"]).optional(),
-);
+const optionalAiProvider = z.preprocess(emptyToUndefined, z.string().min(1).optional());
 
 const envSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.preprocess(emptyToUndefined, z.url().default("http://localhost:3000")),
   DATABASE_URL: optionalPostgresUrl,
   DATABASE_URL_UNPOOLED: optionalPostgresUrl,
   GITHUB_TOKEN: optionalString,
-  AI_PROVIDER: optionalProvider,
+  // Kept as a tolerant string so an unknown or legacy AI_PROVIDER value never
+  // breaks deterministic analysis or report pages. Provider validation lives
+  // in src/server/ai/config.ts.
+  AI_PROVIDER: optionalAiProvider,
   AI_MODEL: optionalString,
   AI_API_KEY: optionalString,
   SESSION_SECRET: optionalSecret,

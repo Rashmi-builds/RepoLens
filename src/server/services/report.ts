@@ -7,6 +7,7 @@ import {
   markStaleReportFailed,
 } from "@/server/db/queries";
 import type { SnapshotDetailRow } from "@/server/db/queries";
+import { getReportAiInsightsState } from "@/server/services/ai-insights";
 import { buildReportDto, STALE_AFTER_MS } from "@/server/services/ingestion";
 import { toReportAnalysisState } from "@/server/services/report-analysis";
 import type {
@@ -73,10 +74,12 @@ export async function getReportPageData(
     snapshot: snapshot ? toSnapshotSummary(snapshot) : null,
   });
   const analysis = toReportAnalysisState(reportRow.result);
+  const aiInsights = await getReportAiInsightsState(reportRow, analysis);
 
   return {
     report,
     snapshot,
     analysis,
+    aiInsights,
   };
 }
