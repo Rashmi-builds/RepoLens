@@ -2,7 +2,7 @@
 
 **AI-powered GitHub repository analyzer.** Paste a public repository URL and get a clear report on its technology stack, code quality, structure, and potential issues.
 
-> **Status:** Stage 5 complete — live GitHub ingestion, bounded archive inspection, Neon/Drizzle persistence, the progress API, deterministic snapshot analysis with transparent scoring, optional AI explanations of deterministic findings using free local Ollama (or optional free-tier providers), and a read-only report experience with native SVG/CSS charts, severity/file findings explorer, and inline AI explanations. Complete the [Stage 2 local setup](#stage-2-local-setup-neon-free) and apply migrations to run it locally.
+> **Status:** Stage 6 complete — live GitHub ingestion, bounded archive inspection, Neon/Drizzle persistence, the progress API, deterministic snapshot analysis with transparent scoring, optional AI explanations of deterministic findings using free local Ollama (or optional free-tier providers), a read-only report experience with native SVG/CSS charts, severity/file findings explorer, inline AI explanations, and a session-scoped dashboard with searchable, filterable, paginated analysis history. Complete the [Stage 2 local setup](#stage-2-local-setup-neon-free) and apply migrations to run it locally.
 
 ## Tech stack
 
@@ -19,12 +19,13 @@
 - HMAC-signed anonymous session cookie for report ownership
 - Optional AI explanations via `fetch` + strict [Zod](https://zod.dev) validation: local Ollama by default, with optional free-tier Google AI Studio, OpenRouter, or Groq endpoints
 - Native SVG and CSS report charts (score ring, severity/category/language bars, coverage meter) with no chart dependency
+- Session-scoped dashboard and searchable analysis history with URL-driven filters, sorting, pagination, and lightweight JSONB projections
 - Responsive landing page with dark-first theme, saved light mode, and reduced-motion support
 - ESLint 9, Prettier, EditorConfig
-- Vitest for deterministic engine, service, and report view-model tests
+- Vitest for deterministic engine, service, query, API, and report view-model tests
 - pnpm, GitHub Actions CI
 
-> **Free-tier only:** RepoLens is a student learning project with a ₹0 budget. Stages 2–5 use Neon's Free plan (no credit card), anonymous GitHub access by default (60 requests/hour per IP), and native SVG/CSS charts with no paid dependency. AI explanations are optional and designed for free local Ollama; optional cloud providers are limited to free-tier keys. No paid APIs, paid hosting, chart packages, or Upstash are required.
+> **Free-tier only:** RepoLens is a student learning project with a ₹0 budget. Stages 2–6 use Neon's Free plan (no credit card), anonymous GitHub access by default (60 requests/hour per IP), and native SVG/CSS charts with no paid dependency. AI explanations are optional and designed for free local Ollama; optional cloud providers are limited to free-tier keys. No paid APIs, paid hosting, chart packages, or Upstash are required.
 
 > **Bundler note:** scripts use the bundled Webpack (`next dev --webpack`, `next build --webpack`). Next.js 16's Turbopack requires native SWC bindings, which some managed machines block with Application Control policies. `@next/swc-wasm-nodejs` is installed so the WebAssembly SWC fallback is always available.
 
@@ -151,8 +152,8 @@ Copy `.env.example` to `.env.local` and fill values privately. Build-time valida
 | `AI_PROVIDER`              | 4     | Optional: `ollama` (free local, recommended), or free-tier `google`, `openrouter`, `groq`           |
 | `AI_MODEL`                 | 4     | Model name for the selected provider (`llama3.2:3b`; max 200 chars; OpenRouter must end in `:free`) |
 | `AI_API_KEY`               | 4     | Key for an optional free-tier cloud provider; never needed for Ollama                               |
-| `UPSTASH_REDIS_REST_URL`   | 6/7   | Upstash Redis REST endpoint                                                                         |
-| `UPSTASH_REDIS_REST_TOKEN` | 6/7   | Upstash Redis REST token                                                                            |
+| `UPSTASH_REDIS_REST_URL`   | 7     | Upstash Redis REST endpoint (planned hardening; not required for Stage 6)                           |
+| `UPSTASH_REDIS_REST_TOKEN` | 7     | Upstash Redis REST token (planned hardening; not required for Stage 6)                              |
 
 Never commit `.env.local` or real credentials. Only `.env.example` is tracked. If a service ever asks for a card or payment, stop and use a free alternative instead (for example, a local PostgreSQL database with the same `pg`/Drizzle code); never enter payment details.
 
@@ -160,12 +161,13 @@ Never commit `.env.local` or real credentials. Only `.env.example` is tracked. I
 
 - `POST /api/analyses` validates `{ "url": "https://github.com/owner/repo" }`, creates a queued report owned by the signed anonymous session cookie, returns `202`, and starts ingestion after the response using Next.js `after()`.
 - `GET /api/analyses/[id]` returns only status, stage, safe error, and a compact summary for the polling session. It never returns source contents or snapshot JSON.
+- `GET /api/analyses` returns the session's lightweight analysis history with bounded `q`, `status`, `sort`, `page`, and `limit` query parameters. It returns `Cache-Control: no-store`, never creates a cookie, ignores request-supplied session identifiers, and returns `400 INVALID_QUERY` for invalid parameters. See [Stage 6 dashboard and analysis history](#stage-6-dashboard-and-analysis-history).
 - `GET /report/[id]` is a session-scoped report page. It loads the actual repository metadata, stored snapshot file inventory (paths and sizes only), and persisted deterministic analysis result from Neon. It renders language stats, detected stack, project structure, rule-based findings with file-path evidence, and the transparent score. Completed Stage 2 reports that have a snapshot but no stored result show a manual "Run deterministic analysis" action. Optional AI explanations are separate from the deterministic result and never affect findings or scoring. The report shell, charts, findings explorer, loading skeleton, and error boundary are detailed under [Stage 5 report experience](#stage-5-report-experience). Source contents never leave the server.
 - Anonymous sessions are signed with HMAC-SHA256, stored in an `HttpOnly`/`SameSite=Lax` cookie, `Secure` when `NEXT_PUBLIC_APP_URL` is HTTPS, and expire after 30 days.
 - Repositories reported as private are rejected even when a token is configured. Rate-limit responses explain the wait time and mention the optional token without retrying.
 - Ingestion runs in the Node.js runtime, inspects tarballs in memory only, rejects traversal/absolute paths and links, skips binaries, lockfiles, minified files, and vendor/build directories, and stores a bounded source snapshot.
 - `after()` is best-effort rather than a durable queue (fine for Stage 2 local use). If a queued/processing report stops updating for 3 minutes, the next status poll marks it failed safely so it can be retried.
-- Stale-run recovery, small request body limits (`8 KB`), and database timeouts are built in. Missing or invalid configuration maps to `503 SERVICE_NOT_CONFIGURED`, and a missing schema (`42P01`/`42703`) maps to `503 DATABASE_NOT_MIGRATED`. Full rate limiting arrives with Upstash in Stage 6/7.
+- Stale-run recovery, small request body limits (`8 KB`), and database timeouts are built in. Missing or invalid configuration maps to `503 SERVICE_NOT_CONFIGURED`, and a missing schema (`42P01`/`42703`) maps to `503 DATABASE_NOT_MIGRATED`. Full rate limiting arrives with Upstash in Stage 7.
 
 ### Stage 3 deterministic analysis
 
@@ -204,6 +206,15 @@ AI explanations are optional and manually triggered from a completed determinist
 - Optional AI explanations remain non-scoring and manually triggered. Summary, provider/model metadata, limitations, stale state, and actions stay in the AI insights panel adjacent to findings. Completed or stale explanations that match a finding ID render inline inside that finding card (marked stale when applicable); any stored explanations that no longer match a finding remain visible in the AI panel as an unmatched fallback.
 - `loading.tsx` mirrors the report layout, `error.tsx` is a report-level error boundary with a safe retry action and no error-detail leakage, and `not-found.tsx` preserves the invalid/missing/cross-session state. Source file contents are never rendered.
 
+### Stage 6 dashboard and analysis history
+
+- `/dashboard` shows only real persisted data for the current signed browser session: total reports, ingestion completed, deterministic analyses completed, in-progress ingestion, and failed ingestion counts, plus the five most recently created reports. A brand-new browser session shows zero counts and an honest empty state; no demo metrics are used.
+- `/dashboard/history` lists every report submission separately (including repeated repositories and failed runs) and links each row to `/report/[id]`. It supports case-insensitive search over owner/repository name, ingestion-status filtering (`all`, `queued`, `processing`, `completed`, `failed`), sorting (`newest`, `oldest`, `updated`, `name`), and offset pagination.
+- `GET /api/analyses` accepts the same history parameters: `q` (trimmed, max 100 characters), `status`, `sort`, `page` (1–100000), and `limit` (1–50, default 10). Responses include lightweight report rows, pagination metadata, and normalized applied filters. Invalid values return `400 INVALID_QUERY` with a safe message and field; all responses include `Cache-Control: no-store`.
+- History/dashboard reads are scoped by the verified session cookie and never accept a session ID from query parameters or headers. Without a valid session cookie they return an empty result and do not create a cookie. Dashboard and history reads recover stale `queued`/`processing` runs for the session using the same 3-minute policy before computing counts.
+- Queries project only summary fields from stored analysis JSONB (score value/max and findings count) instead of loading full results or snapshots. Malformed or legacy stored results appear as `unknown`/unreadable rather than inventing scores or finding counts. Search uses escaped `ILIKE` matching with stable `id` tie-breakers; the existing `(session_id, created_at)` index supports the default session-scoped newest-first listing.
+- The history UI is URL-driven with a plain GET filter form, accessible labels, loading skeletons, a safe error boundary with retry, no-session/no-reports/filtered-empty/invalid-filter states, semantic pagination links, and responsive layouts. Dashboard and history links appear in the site header and footer.
+
 ## Project structure
 
 ```text
@@ -214,7 +225,9 @@ AI explanations are optional and manually triggered from a completed determinist
 │   ├── app/                    routes, layouts, global styles
 │   ├── components/
 │   │   ├── landing/            hero, features, steps, report preview
+│   │   ├── dashboard/          dashboard nav/summary, history list, filters, pagination, states
 │   │   ├── layout/             header, footer, theme toggle
+│   │   ├── report/             report shell, overview, charts, findings, AI insights
 │   │   ├── shared/             brand mark, section headings
 │   │   └── ui/                 shadcn/ui primitives
 │   ├── hooks/                  client hooks
@@ -241,7 +254,7 @@ AI explanations are optional and manually triggered from a completed determinist
 | 3     | Deterministic analysis engine and scoring                     | Complete |
 | 4     | AI insights with structured outputs                           | Complete |
 | 5     | Report experience                                             | Complete |
-| 6     | Dashboard and analysis history                                | Planned  |
+| 6     | Dashboard and analysis history                                | Complete |
 | 7     | Hardening, E2E tests, deployment                              | Planned  |
 
 ## Stage 0 foundation checklist

@@ -1,9 +1,47 @@
 import { after, connection } from "next/server";
 
-import { errorResponse, jsonResponse } from "@/server/http/errors";
-import { getOrCreateSession } from "@/server/http/session";
+import { parseAnalysisHistoryParams, searchParamsToRecord } from "@/lib/analysis-history";
+import { AppError, errorResponse, jsonResponse } from "@/server/http/errors";
+import { getExistingSessionId, getOrCreateSession } from "@/server/http/session";
 import { parseCreateAnalysisBody, readJsonBody } from "@/server/http/validation";
+import { getAnalysisHistoryPage } from "@/server/services/history";
 import { createQueuedAnalysis, processAnalysisReport } from "@/server/services/ingestion";
+import type { AnalysisHistoryResponse } from "@/types/history";
+
+function invalidAnalysisHistoryQuery(field: string, message: string): AppError {
+  return new AppError({
+    status: 400,
+    code: "INVALID_QUERY",
+    message,
+    field,
+    retryable: false,
+  });
+}
+
+export async function GET(request: Request) {
+  try {
+    await connection();
+
+    const parsed = parseAnalysisHistoryParams(
+      searchParamsToRecord(new URL(request.url).searchParams),
+    );
+    if (!parsed.ok) {
+      throw invalidAnalysisHistoryQuery(parsed.field, parsed.message);
+    }
+
+    const sessionId = await getExistingSessionId();
+    const page = await getAnalysisHistoryPage(sessionId, parsed.query);
+
+    const body: AnalysisHistoryResponse = {
+      reports: page.reports,
+      pagination: page.pagination,
+      filters: page.filters,
+    };
+    return jsonResponse(body);
+  } catch (error) {
+    return errorResponse(error, "api.analyses.list");
+  }
+}
 
 export async function POST(request: Request) {
   try {

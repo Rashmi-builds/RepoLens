@@ -9,6 +9,7 @@ import { GitHubIcon, Logo, REPOSITORY_URL } from "@/components/shared/logo";
 import { Button } from "@/components/ui/button";
 
 const navigation = [
+  { label: "Dashboard", href: "/dashboard" },
   { label: "Features", href: "/#features" },
   { label: "How it works", href: "/#how-it-works" },
   { label: "Preview", href: "/#preview" },
@@ -55,7 +56,7 @@ export function SiteHeader() {
             target="_blank"
             rel="noreferrer"
             aria-label="View RepoLens on GitHub (opens in a new tab)"
-            className="hidden size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:inline-flex"
+            className="hidden size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:inline-flex"
           >
             <GitHubIcon className="size-4" />
           </a>

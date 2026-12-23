@@ -2,13 +2,13 @@
 
 Run all tests with `pnpm test` (or `pnpm test:watch` while developing). Vitest runs in a Node environment with `@/` aliased to `src/` and a small `server-only` stub so server modules can be tested without a framework runtime.
 
-| Folder         | Purpose                                                                                                                                                       | Tooling              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| `unit/`        | Pure functions: deterministic analysis rules, stack/structure detection, scoring, source filtering, AI config/schema/context/prompt/validation/provider/state | Vitest               |
-| `integration/` | Service orchestration with mocked database/GitHub/AI adapters and fixture snapshots                                                                           | Vitest + `vi.mock`   |
-| `e2e/`         | Landing, analysis progress, report, and history flows                                                                                                         | Playwright (planned) |
-| `fixtures/`    | Small reviewable snapshot fixtures and AI insight fixtures                                                                                                    | TypeScript           |
-| `stubs/`       | Test-only aliases (for example `server-only`)                                                                                                                 | TypeScript           |
+| Folder         | Purpose                                                                                                                                                                                      | Tooling              |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `unit/`        | Pure functions: deterministic analysis rules, stack/structure detection, scoring, source filtering, AI config/schema/context/prompt/validation/provider/state, history query parsing/mapping | Vitest               |
+| `integration/` | Service orchestration and API/query tests with mocked database/GitHub/AI adapters, including session-isolation checks                                                                        | Vitest + `vi.mock`   |
+| `e2e/`         | Landing, analysis progress, report, and history flows                                                                                                                                        | Playwright (planned) |
+| `fixtures/`    | Small reviewable snapshot fixtures and AI insight fixtures                                                                                                                                   | TypeScript           |
+| `stubs/`       | Test-only aliases (for example `server-only`)                                                                                                                                                | TypeScript           |
 
 Guidelines:
 

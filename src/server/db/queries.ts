@@ -1,7 +1,8 @@
 import "server-only";
 
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, lt, sql, type SQL } from "drizzle-orm";
 
+import { escapeLikePattern } from "@/lib/analysis-history";
 import type {
   AnalysisReportRow,
   AnalysisReportInsert,
@@ -9,6 +10,12 @@ import type {
   RepositorySnapshotInsert,
 } from "@/server/db/schema";
 import type { SnapshotSourceFile, SnapshotTreeEntry } from "@/types/analysis";
+import type {
+  AnalysisHistoryProjection,
+  AnalysisHistoryQuery,
+  AnalysisHistorySort,
+  DashboardSummaryDto,
+} from "@/types/history";
 import { analysisReports, repositories, repositorySnapshots } from "@/server/db/schema";
 
 import { getDb } from "./client";
@@ -269,6 +276,165 @@ export async function markStaleReportFailed(
     )
     .returning(ANALYSIS_REPORT_STATUS_COLUMNS);
   return row;
+}
+
+export type AnalysisHistoryFilterOptions = Pick<AnalysisHistoryQuery, "query" | "status">;
+export type AnalysisHistoryListOptions = AnalysisHistoryFilterOptions &
+  Pick<AnalysisHistoryQuery, "sort" | "page" | "pageSize">;
+
+const ANALYSIS_HISTORY_COLUMNS = {
+  id: analysisReports.id,
+  repositoryOwner: analysisReports.repositoryOwner,
+  repositoryName: analysisReports.repositoryName,
+  status: analysisReports.status,
+  stage: analysisReports.stage,
+  errorCode: analysisReports.errorCode,
+  errorMessage: analysisReports.errorMessage,
+  createdAt: analysisReports.createdAt,
+  updatedAt: analysisReports.updatedAt,
+  startedAt: analysisReports.startedAt,
+  completedAt: analysisReports.completedAt,
+  hasResult: sql<boolean>`${analysisReports.result} is not null`,
+  analysisStatus: sql<string | null>`${analysisReports.result} ->> 'status'`,
+  resultIsObject: sql<boolean>`coalesce(jsonb_typeof(${analysisReports.result}) = 'object', false)`,
+  scoreShapeValid: sql<boolean>`(
+    coalesce(jsonb_typeof(${analysisReports.result} -> 'score') = 'object', false)
+    and coalesce(jsonb_typeof(${analysisReports.result} -> 'score' -> 'value') in ('number', 'null'), false)
+    and coalesce(jsonb_typeof(${analysisReports.result} -> 'score' -> 'max') = 'number', false)
+  )`,
+  scoreValueRaw: sql<string | null>`${analysisReports.result} -> 'score' ->> 'value'`,
+  scoreMaxRaw: sql<string | null>`${analysisReports.result} -> 'score' ->> 'max'`,
+  findingsIsArray: sql<boolean>`coalesce(jsonb_typeof(${analysisReports.result} -> 'findings') = 'array', false)`,
+  findingCount: sql<number | null>`case
+    when coalesce(jsonb_typeof(${analysisReports.result} -> 'findings') = 'array', false)
+    then jsonb_array_length(${analysisReports.result} -> 'findings')
+    else null
+  end`,
+};
+
+function buildAnalysisHistoryWhere(sessionId: string, filters: AnalysisHistoryFilterOptions): SQL {
+  const conditions: SQL[] = [eq(analysisReports.sessionId, sessionId)];
+
+  if (filters.status !== "all") {
+    conditions.push(eq(analysisReports.status, filters.status));
+  }
+
+  const normalizedQuery = filters.query.trim();
+  if (normalizedQuery.length > 0) {
+    const pattern = `%${escapeLikePattern(normalizedQuery)}%`;
+    conditions.push(
+      sql`(${analysisReports.repositoryOwner} || '/' || ${analysisReports.repositoryName}) ilike ${pattern} escape '!'`,
+    );
+  }
+
+  return and(...conditions) ?? eq(analysisReports.sessionId, sessionId);
+}
+
+function getAnalysisHistoryOrderBy(sort: AnalysisHistorySort): SQL[] {
+  switch (sort) {
+    case "oldest":
+      return [asc(analysisReports.createdAt), asc(analysisReports.id)];
+    case "updated":
+      return [
+        desc(analysisReports.updatedAt),
+        desc(analysisReports.createdAt),
+        desc(analysisReports.id),
+      ];
+    case "name":
+      return [
+        asc(
+          sql`lower(${analysisReports.repositoryOwner} || '/' || ${analysisReports.repositoryName})`,
+        ),
+        desc(analysisReports.createdAt),
+        desc(analysisReports.id),
+      ];
+    case "newest":
+    default:
+      return [desc(analysisReports.createdAt), desc(analysisReports.id)];
+  }
+}
+
+export async function listAnalysisReportsForSession(
+  sessionId: string,
+  options: AnalysisHistoryListOptions,
+): Promise<AnalysisHistoryProjection[]> {
+  const page = Math.max(1, Math.trunc(options.page));
+  const pageSize = Math.min(50, Math.max(1, Math.trunc(options.pageSize)));
+  const offset = (page - 1) * pageSize;
+
+  return getDb()
+    .select(ANALYSIS_HISTORY_COLUMNS)
+    .from(analysisReports)
+    .where(buildAnalysisHistoryWhere(sessionId, options))
+    .orderBy(...getAnalysisHistoryOrderBy(options.sort))
+    .limit(pageSize)
+    .offset(offset);
+}
+
+export async function countAnalysisReportsForSession(
+  sessionId: string,
+  filters: AnalysisHistoryFilterOptions,
+): Promise<number> {
+  const [row] = await getDb()
+    .select({ total: count() })
+    .from(analysisReports)
+    .where(buildAnalysisHistoryWhere(sessionId, filters));
+
+  return row?.total ?? 0;
+}
+
+export async function getAnalysisHistorySummaryForSession(
+  sessionId: string,
+): Promise<DashboardSummaryDto> {
+  const countWhere = (condition: SQL) =>
+    sql<number>`count(*) filter (where ${condition})`.mapWith(Number);
+
+  const [row] = await getDb()
+    .select({
+      totalReports: count(),
+      ingestionCompleted: countWhere(sql`${analysisReports.status} = 'completed'`),
+      analysesCompleted: countWhere(
+        sql`${analysisReports.status} = 'completed' and ${analysisReports.result} ->> 'status' = 'completed'`,
+      ),
+      inProgress: countWhere(sql`${analysisReports.status} in ('queued', 'processing')`),
+      ingestionFailed: countWhere(sql`${analysisReports.status} = 'failed'`),
+    })
+    .from(analysisReports)
+    .where(eq(analysisReports.sessionId, sessionId));
+
+  return {
+    totalReports: row?.totalReports ?? 0,
+    ingestionCompleted: row?.ingestionCompleted ?? 0,
+    analysesCompleted: row?.analysesCompleted ?? 0,
+    inProgress: row?.inProgress ?? 0,
+    ingestionFailed: row?.ingestionFailed ?? 0,
+  };
+}
+
+export async function markStaleReportsFailedForSession(
+  sessionId: string,
+  cutoff: Date,
+): Promise<number> {
+  const now = new Date();
+  const rows = await getDb()
+    .update(analysisReports)
+    .set({
+      status: "failed",
+      errorCode: "INGESTION_STALE",
+      errorMessage: "The analysis was interrupted before it finished. Please try again.",
+      completedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(analysisReports.sessionId, sessionId),
+        inArray(analysisReports.status, ["queued", "processing"]),
+        lt(analysisReports.updatedAt, cutoff),
+      ),
+    )
+    .returning({ id: analysisReports.id });
+
+  return rows.length;
 }
 
 export async function getRepositorySummary(repositoryId: string) {

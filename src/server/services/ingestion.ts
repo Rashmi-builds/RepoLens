@@ -19,6 +19,7 @@ import { downloadRepositoryArchive, extractRepositoryArchive } from "@/server/gi
 import { fetchDefaultBranchCommit, fetchRepositoryMetadata } from "@/server/github/repository";
 import { runAnalysisForStoredSnapshot } from "@/server/services/report-analysis";
 import type { ParsedRepositoryUrl } from "@/lib/repository-url";
+import { isRetryableAnalysisErrorCode } from "@/lib/analysis-status";
 import type {
   AnalysisReportDto,
   AnalysisStage,
@@ -30,15 +31,6 @@ import type {
 export const STALE_AFTER_MS = 3 * 60 * 1000;
 const KEPT_SNAPSHOTS_PER_REPOSITORY = 3;
 const MAX_ERROR_MESSAGE_LENGTH = 500;
-
-const RETRYABLE_ERROR_CODES = new Set([
-  "GITHUB_RATE_LIMITED",
-  "GITHUB_UNAVAILABLE",
-  "GITHUB_TIMEOUT",
-  "DATABASE_UNAVAILABLE",
-  "INGESTION_STALE",
-  "INTERNAL_ERROR",
-]);
 
 function fallbackRepositorySummary(report: AnalysisReportStatusRow): RepositorySummary {
   return {
@@ -93,7 +85,7 @@ export async function buildReportDto(
     ? {
         code: report.errorCode,
         message: report.errorMessage ?? "The analysis failed. Please try again.",
-        retryable: RETRYABLE_ERROR_CODES.has(report.errorCode),
+        retryable: isRetryableAnalysisErrorCode(report.errorCode),
       }
     : null;
 

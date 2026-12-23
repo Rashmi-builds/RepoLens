@@ -4,14 +4,14 @@ This directory contains backend-only code. Nothing in `src/server` may be import
 
 ## Modules
 
-| Folder      | Stage | Responsibility                                                                                                          |
-| ----------- | ----- | ----------------------------------------------------------------------------------------------------------------------- |
-| `github/`   | 2     | Octokit client, repository metadata, tarball download, bounded in-memory extraction                                     |
-| `db/`       | 2     | Drizzle schema, client, queries, and generated SQL migrations                                                           |
-| `services/` | 2–4   | Orchestration for queued analyses, deterministic analysis persistence, AI explanations, report data, stale-job recovery |
-| `http/`     | 2     | Error mapping, request validation, signed anonymous sessions (rate limiting arrives later)                              |
-| `analysis/` | 3     | Deterministic engine: language stats, tech stack, structure, quality rules, scoring                                     |
-| `ai/`       | 4     | Provider config/adapter, Ollama preflight, prompts, strict Zod output schema, bounded context, state resolution         |
+| Folder      | Stage | Responsibility                                                                                                                                                  |
+| ----------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `github/`   | 2     | Octokit client, repository metadata, tarball download, bounded in-memory extraction                                                                             |
+| `db/`       | 2     | Drizzle schema, client, queries, and generated SQL migrations                                                                                                   |
+| `services/` | 2–6   | Orchestration for queued analyses, deterministic analysis persistence, AI explanations, report data, session-scoped dashboard/history reads, stale-job recovery |
+| `http/`     | 2–6   | Error mapping, request validation, signed anonymous sessions (rate limiting arrives later)                                                                      |
+| `analysis/` | 3     | Deterministic engine: language stats, tech stack, structure, quality rules, scoring                                                                             |
+| `ai/`       | 4     | Provider config/adapter, Ollama preflight, prompts, strict Zod output schema, bounded context, state resolution                                                 |
 
 ## Boundary rules
 
@@ -20,6 +20,14 @@ This directory contains backend-only code. Nothing in `src/server` may be import
 3. **No repository execution.** Downloaded archives are parsed as text only; dependencies are never installed and code is never executed.
 4. **Secrets stay here.** Server environment variables are read through `src/env.ts` and never exposed to the client.
 5. **Versioned snapshots.** Persisted reports include columns for analyzer version, prompt version, AI model, and the nullable `ai_insights` JSONB state. Stage 3 populates `result` and `analyzer_version`; Stage 4 populates `ai_model` and `prompt_version` only after successful AI generation.
+
+## Stage 6 dashboard and history flow
+
+- `GET /api/analyses` and the `/dashboard` + `/dashboard/history` Server Components share `src/server/services/history.ts`, so the API and pages apply identical session scoping, stale-run recovery, filtering, sorting, pagination, and DTO mapping.
+- `src/server/db/queries.ts` adds session-scoped `listAnalysisReportsForSession`, `countAnalysisReportsForSession`, `getAnalysisHistorySummaryForSession`, and `markStaleReportsFailedForSession`. Every list/count/summary/update query includes `session_id = <verified session>`; request data never supplies a session id.
+- History reads recover stale `queued`/`processing` rows for the session before counting, using the same 3-minute cutoff and safe `INGESTION_STALE` error as status polling. The recovery update is conditional on session, active status, and `updated_at < cutoff`.
+- List rows project only status/stage/safe error/timestamps plus lightweight JSONB extracts (`status`, score value/max, findings array length/shape markers). Full `result`, `ai_insights`, and snapshot/source JSONB are never selected. Malformed or legacy analysis JSON maps to `unknown` with null metrics.
+- Search uses parameterized `ILIKE` on `owner || '/' || name` with `!` escaping for `%`, `_`, and `!`; sorting always includes deterministic `id` tie-breakers. Offset pagination clamps pages after counting; the UI and API both reject invalid query parameters. No new schema, migration, environment variable, paid service, or dependency is required for Stage 6. Cross-instance rate limiting remains Stage 7 hardening.
 
 ## Stage 4 AI explanation flow
 

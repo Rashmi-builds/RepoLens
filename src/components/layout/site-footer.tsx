@@ -13,6 +13,8 @@ const linkGroups: { title: string; links: FooterLink[] }[] = [
   {
     title: "Product",
     links: [
+      { label: "Dashboard", href: "/dashboard" },
+      { label: "Analysis history", href: "/dashboard/history" },
       { label: "Features", href: "/#features" },
       { label: "How it works", href: "/#how-it-works" },
       { label: "Report preview", href: "/#preview" },
@@ -58,7 +60,7 @@ export function SiteFooter() {
             className="mt-5 h-6 gap-1.5 border-border/80 px-2.5 text-muted-foreground"
           >
             <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
-            Stage 5 · Report experience
+            Stage 6 · Dashboard &amp; history
           </Badge>
         </div>
 
