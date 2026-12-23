@@ -1,5 +1,7 @@
 import "server-only";
 
+import { io } from "next/cache";
+
 import {
   countAnalysisReportsForSession,
   getAnalysisHistorySummaryForSession,
@@ -29,6 +31,11 @@ const EMPTY_SUMMARY: DashboardSummaryDto = {
   ingestionFailed: 0,
 };
 
+async function recoverStaleReportsForSession(sessionId: string): Promise<void> {
+  await io();
+  await markStaleReportsFailedForSession(sessionId, new Date(Date.now() - STALE_AFTER_MS));
+}
+
 export async function getDashboardPageData(sessionId: string | null): Promise<DashboardPageData> {
   if (!sessionId) {
     return {
@@ -38,7 +45,7 @@ export async function getDashboardPageData(sessionId: string | null): Promise<Da
     };
   }
 
-  await markStaleReportsFailedForSession(sessionId, new Date(Date.now() - STALE_AFTER_MS));
+  await recoverStaleReportsForSession(sessionId);
 
   const [summary, recentRows] = await Promise.all([
     getAnalysisHistorySummaryForSession(sessionId),
@@ -77,7 +84,7 @@ export async function getAnalysisHistoryPage(
     };
   }
 
-  await markStaleReportsFailedForSession(sessionId, new Date(Date.now() - STALE_AFTER_MS));
+  await recoverStaleReportsForSession(sessionId);
 
   const filtersActive = hasActiveHistoryFilters({
     query: query.query,
