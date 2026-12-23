@@ -4,6 +4,7 @@ import { AiInsightsActionForm } from "@/components/report/ai-insights-action-for
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/report-format";
+import { getUnmatchedAiExplanations } from "@/lib/report-view";
 import { cn } from "@/lib/utils";
 import {
   AI_PROVIDER_LABELS,
@@ -12,13 +13,6 @@ import {
   type FailedAiInsights,
 } from "@/types/ai-insights";
 import type { AnalysisFinding } from "@/types/report-analysis";
-
-const SEVERITY_CLASSES: Record<AnalysisFinding["severity"], string> = {
-  high: "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300",
-  medium: "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  low: "border-cyan-500/25 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300",
-  info: "border-border/70 bg-muted/50 text-muted-foreground",
-};
 
 function InsightsMeta({ insights }: { insights: CompletedAiInsights | FailedAiInsights }) {
   return (
@@ -49,7 +43,7 @@ function InsightsContent({
   insights: CompletedAiInsights;
   findings: AnalysisFinding[];
 }) {
-  const findingById = new Map(findings.map((finding) => [finding.id, finding]));
+  const unmatchedExplanations = getUnmatchedAiExplanations(insights.explanations, findings);
 
   return (
     <div className="space-y-4">
@@ -60,43 +54,26 @@ function InsightsContent({
         <p className="mt-1.5 text-sm leading-6">{insights.summary}</p>
       </div>
 
-      <div>
-        <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-          Explanations of deterministic findings
-        </p>
-        <ul className="mt-2 space-y-3">
-          {insights.explanations.map((explanation) => {
-            const finding = findingById.get(explanation.findingId);
-            return (
+      {unmatchedExplanations.length > 0 ? (
+        <div>
+          <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+            Other stored AI explanations
+          </p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            These stored explanations could not be matched to a finding in the current deterministic
+            result.
+          </p>
+          <ul className="mt-2 space-y-3">
+            {unmatchedExplanations.map((explanation) => (
               <li
                 key={explanation.findingId}
                 className="rounded-xl border border-border/70 bg-background/40 p-4"
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
-                      Deterministic finding
-                    </p>
-                    <p className="mt-0.5 text-sm font-semibold tracking-tight">
-                      {finding?.title ?? "Finding from the deterministic analysis"}
-                    </p>
-                  </div>
-                  {finding ? (
-                    <Badge
-                      variant="outline"
-                      className={cn(
-                        "h-5 shrink-0 px-2 text-[10px]",
-                        SEVERITY_CLASSES[finding.severity],
-                      )}
-                    >
-                      {finding.severity}
-                    </Badge>
-                  ) : null}
-                </div>
-                <p className="mt-1 font-mono text-[11px] break-all text-muted-foreground">
-                  {finding
-                    ? `${finding.evidence.path}${finding.evidence.line ? `:${finding.evidence.line}` : ""}`
-                    : explanation.findingId}
+                <p className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
+                  Stored finding reference
+                </p>
+                <p className="mt-0.5 font-mono text-xs break-all text-foreground/80">
+                  {explanation.findingId}
                 </p>
 
                 <dl className="mt-3 space-y-2.5 text-sm leading-6">
@@ -114,10 +91,10 @@ function InsightsContent({
                   </div>
                 </dl>
               </li>
-            );
-          })}
-        </ul>
-      </div>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {insights.limitations.length > 0 ? (
         <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
@@ -134,6 +111,9 @@ function InsightsContent({
       ) : null}
 
       <p className="text-xs leading-5 text-muted-foreground">
+        {insights.explanations.length > 0
+          ? "Matching AI explanations are shown inline with their deterministic findings in the findings list. "
+          : ""}
         AI-generated explanation text is separate from deterministic analysis. It cannot add
         findings, change severities, or alter the deterministic score.
       </p>
@@ -154,7 +134,9 @@ function CardHeading({
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-2">
         <Icon aria-hidden="true" className="size-4 text-cyan-600 dark:text-cyan-300" />
-        <CardTitle>{title}</CardTitle>
+        <CardTitle role="heading" aria-level={3}>
+          {title}
+        </CardTitle>
       </div>
       {badge ? (
         <Badge variant="outline" className="h-5 px-2 text-[10px] text-muted-foreground">
@@ -189,7 +171,8 @@ export function AiInsightsSection({
           />
           <CardDescription>
             Explanations of actual deterministic findings, generated by the configured AI model only
-            when requested.
+            when requested. Matching explanations appear inline with their findings in the findings
+            list.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -207,6 +190,7 @@ export function AiInsightsSection({
           <CardHeading icon={RefreshCw} title="AI explanations" badge="Stale · non-scoring" />
           <CardDescription>
             Cached AI explanations exist, but they do not match the current deterministic result.
+            Matching explanations are marked stale inline in the findings list.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -246,8 +230,8 @@ export function AiInsightsSection({
         <CardHeader>
           <CardHeading icon={BrainCircuit} title="AI explanations" badge="Optional · non-scoring" />
           <CardDescription>
-            Generate plain-language explanations for the deterministic findings above. The
-            deterministic findings and score remain the source of truth.
+            Generate plain-language explanations for the deterministic findings in the findings
+            list. The deterministic findings and score remain the source of truth.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

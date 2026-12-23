@@ -2,7 +2,7 @@
 
 **AI-powered GitHub repository analyzer.** Paste a public repository URL and get a clear report on its technology stack, code quality, structure, and potential issues.
 
-> **Status:** Stage 4 complete — live GitHub ingestion, bounded archive inspection, Neon/Drizzle persistence, the progress API, deterministic snapshot analysis with transparent scoring, and optional AI explanations of deterministic findings using free local Ollama (or optional free-tier providers). Complete the [Stage 2 local setup](#stage-2-local-setup-neon-free) and apply migrations to run it locally.
+> **Status:** Stage 5 complete — live GitHub ingestion, bounded archive inspection, Neon/Drizzle persistence, the progress API, deterministic snapshot analysis with transparent scoring, optional AI explanations of deterministic findings using free local Ollama (or optional free-tier providers), and a read-only report experience with native SVG/CSS charts, severity/file findings explorer, and inline AI explanations. Complete the [Stage 2 local setup](#stage-2-local-setup-neon-free) and apply migrations to run it locally.
 
 ## Tech stack
 
@@ -18,12 +18,13 @@
 - `tar-stream` + Node `zlib` for bounded, in-memory archive inspection (nothing is written to disk or executed)
 - HMAC-signed anonymous session cookie for report ownership
 - Optional AI explanations via `fetch` + strict [Zod](https://zod.dev) validation: local Ollama by default, with optional free-tier Google AI Studio, OpenRouter, or Groq endpoints
+- Native SVG and CSS report charts (score ring, severity/category/language bars, coverage meter) with no chart dependency
 - Responsive landing page with dark-first theme, saved light mode, and reduced-motion support
 - ESLint 9, Prettier, EditorConfig
-- Vitest for deterministic engine and service tests
+- Vitest for deterministic engine, service, and report view-model tests
 - pnpm, GitHub Actions CI
 
-> **Free-tier only:** RepoLens is a student learning project with a ₹0 budget. Stages 2–4 use Neon's Free plan (no credit card) and anonymous GitHub access by default (60 requests/hour per IP). AI explanations are optional and designed for free local Ollama; optional cloud providers are limited to free-tier keys. No paid APIs, paid hosting, or Upstash are required.
+> **Free-tier only:** RepoLens is a student learning project with a ₹0 budget. Stages 2–5 use Neon's Free plan (no credit card), anonymous GitHub access by default (60 requests/hour per IP), and native SVG/CSS charts with no paid dependency. AI explanations are optional and designed for free local Ollama; optional cloud providers are limited to free-tier keys. No paid APIs, paid hosting, chart packages, or Upstash are required.
 
 > **Bundler note:** scripts use the bundled Webpack (`next dev --webpack`, `next build --webpack`). Next.js 16's Turbopack requires native SWC bindings, which some managed machines block with Application Control policies. `@next/swc-wasm-nodejs` is installed so the WebAssembly SWC fallback is always available.
 
@@ -32,7 +33,6 @@
 | Area            | Choice                                              |
 | --------------- | --------------------------------------------------- |
 | Animation       | Motion                                              |
-| Charts          | Recharts                                            |
 | Static analysis | TypeScript compiler API, secretlint, OSV.dev        |
 | Rate limiting   | Upstash Redis (in-memory fallback in development)   |
 | Testing         | Testing Library, Playwright, MSW (on top of Vitest) |
@@ -160,7 +160,7 @@ Never commit `.env.local` or real credentials. Only `.env.example` is tracked. I
 
 - `POST /api/analyses` validates `{ "url": "https://github.com/owner/repo" }`, creates a queued report owned by the signed anonymous session cookie, returns `202`, and starts ingestion after the response using Next.js `after()`.
 - `GET /api/analyses/[id]` returns only status, stage, safe error, and a compact summary for the polling session. It never returns source contents or snapshot JSON.
-- `GET /report/[id]` is a session-scoped report page. It loads the actual repository metadata, stored snapshot file inventory (paths and sizes only), and persisted deterministic analysis result from Neon. It renders language stats, detected stack, project structure, rule-based findings with file-path evidence, and the transparent score. Completed Stage 2 reports that have a snapshot but no stored result show a manual "Run deterministic analysis" action. Optional AI explanations are separate from the deterministic result and never affect findings or scoring. Source contents never leave the server.
+- `GET /report/[id]` is a session-scoped report page. It loads the actual repository metadata, stored snapshot file inventory (paths and sizes only), and persisted deterministic analysis result from Neon. It renders language stats, detected stack, project structure, rule-based findings with file-path evidence, and the transparent score. Completed Stage 2 reports that have a snapshot but no stored result show a manual "Run deterministic analysis" action. Optional AI explanations are separate from the deterministic result and never affect findings or scoring. The report shell, charts, findings explorer, loading skeleton, and error boundary are detailed under [Stage 5 report experience](#stage-5-report-experience). Source contents never leave the server.
 - Anonymous sessions are signed with HMAC-SHA256, stored in an `HttpOnly`/`SameSite=Lax` cookie, `Secure` when `NEXT_PUBLIC_APP_URL` is HTTPS, and expire after 30 days.
 - Repositories reported as private are rejected even when a token is configured. Rate-limit responses explain the wait time and mention the optional token without retrying.
 - Ingestion runs in the Node.js runtime, inspects tarballs in memory only, rejects traversal/absolute paths and links, skips binaries, lockfiles, minified files, and vendor/build directories, and stores a bounded source snapshot.
@@ -195,6 +195,14 @@ AI explanations are optional and manually triggered from a completed determinist
 3. **Database migration:** Stage 4 adds a nullable `ai_insights` JSONB column to `analysis_reports`. Generate/review the migration with `pnpm.cmd db:generate --name stage4_ai_insights` and apply it with `pnpm.cmd db:migrate` before using AI explanations. AI generation is unavailable until the column exists, but deterministic analysis is unaffected. This migration is not applied automatically.
 
 **Privacy and bounds:** AI prompts contain only repository owner/name, analyzer version, coverage counts and limitations, language/stack/structure summaries, and metadata for at most 10 deterministic findings (finding ID, rule ID, title, description, category, severity, path, and line). Source file contents, evidence excerpts, and the deterministic score are never sent. With Ollama, data stays on your computer; with an optional cloud provider, that metadata is sent to that provider under its terms. Responses must match a strict Zod schema — extra keys such as `score` or `findings`, unknown finding IDs, and duplicate finding IDs are rejected and saved as a safe failed state. Request timeouts cover the full provider response including the body. Cached AI results are marked stale when the analyzer version, prompt version, provider, or model changes. Stored completed AI explanations remain visible in the report UI even if AI configuration is later removed; if the analyzer version or prompt version has changed they are shown as stale without a regenerate action. A failed or unavailable AI state never changes the deterministic result.
+
+### Stage 5 report experience
+
+- `/report/[id]` is a read-only, session-scoped report with sticky section navigation (Overview, Analysis, Findings & AI, Snapshot), repository metadata, summary cards, and honest empty/not-run/failed/unavailable states. It never fabricates scores, findings, or grades; only stored deterministic results and stored AI text are rendered.
+- Native charts use the existing theme tokens and no chart dependency: an SVG score ring, stacked severity distribution, category bars, language distribution, and a coverage meter. All percentage calculations guard against zero denominators, and the score card explains the deduction basis, including `Not scored` results when no retained code files exist.
+- Findings are grouped by severity by default (high → medium → low → info) or by file, and can be filtered by severity or searched by title, path, rule, or category. Every card shows its stored file path, rule ID, category, description, and optional evidence excerpt. Counts and ordering are deterministic.
+- Optional AI explanations remain non-scoring and manually triggered. Summary, provider/model metadata, limitations, stale state, and actions stay in the AI insights panel adjacent to findings. Completed or stale explanations that match a finding ID render inline inside that finding card (marked stale when applicable); any stored explanations that no longer match a finding remain visible in the AI panel as an unmatched fallback.
+- `loading.tsx` mirrors the report layout, `error.tsx` is a report-level error boundary with a safe retry action and no error-detail leakage, and `not-found.tsx` preserves the invalid/missing/cross-session state. Source file contents are never rendered.
 
 ## Project structure
 
@@ -232,7 +240,7 @@ AI explanations are optional and manually triggered from a completed determinist
 | 2     | GitHub ingestion, archive analysis, persistence, progress API | Complete |
 | 3     | Deterministic analysis engine and scoring                     | Complete |
 | 4     | AI insights with structured outputs                           | Complete |
-| 5     | Report experience                                             | Planned  |
+| 5     | Report experience                                             | Complete |
 | 6     | Dashboard and analysis history                                | Planned  |
 | 7     | Hardening, E2E tests, deployment                              | Planned  |
 
