@@ -12,8 +12,6 @@ import { parseAnalysisHistoryParams } from "@/lib/analysis-history";
 import { getExistingSessionId } from "@/server/http/session";
 import { getAnalysisHistoryPage } from "@/server/services/history";
 
-export const instant = false;
-
 export const metadata: Metadata = {
   title: "Analysis history",
 };

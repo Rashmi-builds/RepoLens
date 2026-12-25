@@ -1,5 +1,4 @@
 import type { SVGProps } from "react";
-import Image from "next/image";
 import Link from "next/link";
 
 import { cn } from "@/lib/utils";
@@ -8,17 +7,17 @@ export const REPOSITORY_URL = "https://github.com/Rashmi-builds/RepoLens";
 
 type BrandProps = {
   className?: string;
-  priority?: boolean;
 };
 
-export function BrandMark({ className, priority = false }: BrandProps) {
+export function BrandMark({ className }: BrandProps) {
   return (
-    <Image
+    // A plain img avoids next/image's inline style output under strict nonce CSP.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
       src="/brand/mark.svg"
       alt=""
       width={40}
       height={40}
-      priority={priority}
       className={cn(
         "size-9 shrink-0 rounded-xl ring-1 ring-black/10 dark:ring-white/10",
         className,
@@ -27,7 +26,7 @@ export function BrandMark({ className, priority = false }: BrandProps) {
   );
 }
 
-export function Logo({ className, priority = false }: BrandProps) {
+export function Logo({ className }: BrandProps) {
   return (
     <Link
       href="/"
@@ -36,10 +35,7 @@ export function Logo({ className, priority = false }: BrandProps) {
         className,
       )}
     >
-      <BrandMark
-        priority={priority}
-        className="transition-transform duration-300 group-hover:scale-105"
-      />
+      <BrandMark className="transition-transform duration-300 group-hover:scale-105" />
       <span className="text-[17px] font-semibold tracking-[-0.02em] text-foreground">RepoLens</span>
     </Link>
   );

@@ -2,7 +2,7 @@
 
 **AI-powered GitHub repository analyzer.** Paste a public repository URL and get a clear report on its technology stack, code quality, structure, and potential issues.
 
-> **Status:** Stage 6 complete — live GitHub ingestion, bounded archive inspection, Neon/Drizzle persistence, the progress API, deterministic snapshot analysis with transparent scoring, optional AI explanations of deterministic findings using free local Ollama (or optional free-tier providers), a read-only report experience with native SVG/CSS charts, severity/file findings explorer, inline AI explanations, and a session-scoped dashboard with searchable, filterable, paginated analysis history. Complete the [Stage 2 local setup](#stage-2-local-setup-neon-free) and apply migrations to run it locally.
+> **Status:** Stage 7 implementation complete — Stage 6 live GitHub ingestion, Neon/Drizzle persistence, deterministic analysis with transparent scoring, optional AI explanations, reports, and session-scoped dashboard/history, plus strict nonce-based CSP and security headers, Neon-backed rate limiting, external theme initialization, and full-stack Playwright E2E coverage. Complete the [Stage 2 local setup](#stage-2-local-setup-neon-free), apply all migrations (including Stage 7 rate limits), and see [Stage 7 hardening and E2E](#stage-7-hardening-and-e2e) to run the test suite. Production deployment and applying the Stage 7 migration to Neon still require separate operator approval.
 
 ## Tech stack
 
@@ -20,23 +20,27 @@
 - Optional AI explanations via `fetch` + strict [Zod](https://zod.dev) validation: local Ollama by default, with optional free-tier Google AI Studio, OpenRouter, or Groq endpoints
 - Native SVG and CSS report charts (score ring, severity/category/language bars, coverage meter) with no chart dependency
 - Session-scoped dashboard and searchable analysis history with URL-driven filters, sorting, pagination, and lightweight JSONB projections
+- Strict per-request nonce Content Security Policy and security headers via `src/proxy.ts` + `src/lib/security-headers.ts`, with no inline scripts or styles
+- Neon PostgreSQL-backed fixed-window rate limiting for API routes and server actions using HMAC-keyed identifiers (no Upstash or Redis)
 - Responsive landing page with dark-first theme, saved light mode, and reduced-motion support
 - ESLint 9, Prettier, EditorConfig
-- Vitest for deterministic engine, service, query, API, and report view-model tests
-- pnpm, GitHub Actions CI
+- Vitest for deterministic engine, service, query, API, report view-model, security-header, and rate-limit tests
+- Playwright E2E tests against a production build, loopback PostgreSQL, and an isolated loopback fake GitHub server
+- pnpm, GitHub Actions CI (quality + PostgreSQL-backed E2E job)
 
-> **Free-tier only:** RepoLens is a student learning project with a ₹0 budget. Stages 2–6 use Neon's Free plan (no credit card), anonymous GitHub access by default (60 requests/hour per IP), and native SVG/CSS charts with no paid dependency. AI explanations are optional and designed for free local Ollama; optional cloud providers are limited to free-tier keys. No paid APIs, paid hosting, chart packages, or Upstash are required.
+> **Free-tier only:** RepoLens is a student learning project with a ₹0 budget. Stages 2–7 use Neon's Free plan (no credit card), anonymous GitHub access by default (60 requests/hour per IP), PostgreSQL for rate limiting, and native SVG/CSS charts with no paid dependency. AI explanations are optional and designed for free local Ollama; optional cloud providers are limited to free-tier keys. No paid APIs, paid hosting, chart packages, Redis, or Upstash are required.
 
 > **Bundler note:** scripts use the bundled Webpack (`next dev --webpack`, `next build --webpack`). Next.js 16's Turbopack requires native SWC bindings, which some managed machines block with Application Control policies. `@next/swc-wasm-nodejs` is installed so the WebAssembly SWC fallback is always available.
 
 **Planned for feature stages**
 
-| Area            | Choice                                              |
-| --------------- | --------------------------------------------------- |
-| Animation       | Motion                                              |
-| Static analysis | TypeScript compiler API, secretlint, OSV.dev        |
-| Rate limiting   | Upstash Redis (in-memory fallback in development)   |
-| Testing         | Testing Library, Playwright, MSW (on top of Vitest) |
+| Area            | Choice                                               |
+| --------------- | ---------------------------------------------------- |
+| Animation       | Motion                                               |
+| Static analysis | TypeScript compiler API, secretlint, OSV.dev         |
+| Extra testing   | Testing Library, MSW (on top of Vitest + Playwright) |
+
+Stage 7 is implemented without adding a paid service or unnecessary dependency: rate limiting stays on the existing Neon PostgreSQL database, and E2E uses loopback PostgreSQL, a loopback fake GitHub server, and Playwright Chromium.
 
 ## Architecture
 
@@ -49,14 +53,15 @@ Browser
 Next.js
   ├── src/app          pages, layouts, route handlers
   ├── src/components   UI, report, dashboard, marketing
+  ├── src/lib          shared client-safe utilities
   ├── src/server       backend domain (server-only)
-  │   ├── github       Octokit, archive fetch/extract
+  │   ├── github       Octokit, archive fetch/extract, E2E guard
   │   ├── analysis     deterministic engine
   │   ├── ai           prompts, schemas, provider adapter
-  │   ├── db           Drizzle schema and queries
+  │   ├── db           Drizzle schema, queries, rate-limit windows
   │   ├── services     orchestration
-  │   └── http         errors, validation, rate limiting
-  └── src/lib          shared client-safe utilities
+  │   └── http         errors, validation, sessions, rate limiting
+  └── src/proxy.ts     per-request CSP nonce and security headers
 ```
 
 **Principles**
@@ -123,37 +128,39 @@ Stage 2 requires a PostgreSQL database and a session secret. Both stay local in 
 
 ### Scripts
 
-| Script              | Description                                                     |
-| ------------------- | --------------------------------------------------------------- |
-| `pnpm dev`          | Start the development server                                    |
-| `pnpm build`        | Create a production build                                       |
-| `pnpm start`        | Serve the production build                                      |
-| `pnpm lint`         | Run ESLint                                                      |
-| `pnpm typecheck`    | Run `tsc --noEmit`                                              |
-| `pnpm test`         | Run Vitest unit and service integration tests                   |
-| `pnpm test:watch`   | Run Vitest in watch mode                                        |
-| `pnpm format`       | Format the project with Prettier                                |
-| `pnpm format:check` | Verify formatting without writing                               |
-| `pnpm db:generate`  | Generate a new SQL migration from the Drizzle schema            |
-| `pnpm db:migrate`   | Apply pending migrations using `DATABASE_URL_UNPOOLED`          |
-| `pnpm db:studio`    | Open Drizzle Studio (optional; uses the same direct connection) |
+| Script              | Description                                                                |
+| ------------------- | -------------------------------------------------------------------------- |
+| `pnpm dev`          | Start the development server                                               |
+| `pnpm build`        | Create a production build                                                  |
+| `pnpm start`        | Serve the production build                                                 |
+| `pnpm lint`         | Run ESLint                                                                 |
+| `pnpm typecheck`    | Run `tsc --noEmit`                                                         |
+| `pnpm test`         | Run Vitest unit and service integration tests                              |
+| `pnpm test:watch`   | Run Vitest in watch mode                                                   |
+| `pnpm test:e2e`     | Run full-stack Playwright E2E tests (requires local PostgreSQL + Chromium) |
+| `pnpm test:e2e:ui`  | Run Playwright E2E in UI mode                                              |
+| `pnpm format`       | Format the project with Prettier                                           |
+| `pnpm format:check` | Verify formatting without writing                                          |
+| `pnpm db:generate`  | Generate a new SQL migration from the Drizzle schema                       |
+| `pnpm db:migrate`   | Apply pending migrations using `DATABASE_URL_UNPOOLED`                     |
+| `pnpm db:studio`    | Open Drizzle Studio (optional; uses the same direct connection)            |
 
 ### Environment variables
 
 Copy `.env.example` to `.env.local` and fill values privately. Build-time validation keeps every variable optional so CI and the static landing page work without secrets; required values are checked when an API request runs. Missing or invalid configuration returns a safe `503 SERVICE_NOT_CONFIGURED` response, and a missing database schema returns `503 DATABASE_NOT_MIGRATED`.
 
-| Variable                   | Stage | Purpose                                                                                             |
-| -------------------------- | ----- | --------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_APP_URL`      | 0     | Canonical app URL and metadata base (defaults to `http://localhost:3000`)                           |
-| `DATABASE_URL`             | 2     | Neon **pooled** PostgreSQL connection string used by the app at runtime                             |
-| `DATABASE_URL_UNPOOLED`    | 2     | Neon **direct** connection string used only by Drizzle migrations/Studio                            |
-| `GITHUB_TOKEN`             | 2     | Optional read-only public GitHub token; anonymous access is used when blank                         |
-| `SESSION_SECRET`           | 2     | Required 32+ character secret for signing the anonymous session cookie                              |
-| `AI_PROVIDER`              | 4     | Optional: `ollama` (free local, recommended), or free-tier `google`, `openrouter`, `groq`           |
-| `AI_MODEL`                 | 4     | Model name for the selected provider (`llama3.2:3b`; max 200 chars; OpenRouter must end in `:free`) |
-| `AI_API_KEY`               | 4     | Key for an optional free-tier cloud provider; never needed for Ollama                               |
-| `UPSTASH_REDIS_REST_URL`   | 7     | Upstash Redis REST endpoint (planned hardening; not required for Stage 6)                           |
-| `UPSTASH_REDIS_REST_TOKEN` | 7     | Upstash Redis REST token (planned hardening; not required for Stage 6)                              |
+| Variable                | Stage | Purpose                                                                                             |
+| ----------------------- | ----- | --------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_APP_URL`   | 0     | Canonical app URL and metadata base (defaults to `http://localhost:3000`)                           |
+| `DATABASE_URL`          | 2     | Neon **pooled** PostgreSQL connection string used by the app at runtime                             |
+| `DATABASE_URL_UNPOOLED` | 2     | Neon **direct** connection string used only by Drizzle migrations/Studio                            |
+| `GITHUB_TOKEN`          | 2     | Optional read-only public GitHub token; anonymous access is used when blank                         |
+| `SESSION_SECRET`        | 2     | Required 32+ character secret for signing the anonymous session cookie                              |
+| `AI_PROVIDER`           | 4     | Optional: `ollama` (free local, recommended), or free-tier `google`, `openrouter`, `groq`           |
+| `AI_MODEL`              | 4     | Model name for the selected provider (`llama3.2:3b`; max 200 chars; OpenRouter must end in `:free`) |
+| `AI_API_KEY`            | 4     | Key for an optional free-tier cloud provider; never needed for Ollama                               |
+
+Stage 7 rate limiting uses only `DATABASE_URL` and `SESSION_SECRET`; there are no Redis/Upstash variables. Playwright E2E sets its own isolated test values (`E2E_TEST_MODE=1`, loopback `E2E_DATABASE_URL`, loopback `GITHUB_API_BASE_URL`, fixed test `SESSION_SECRET`, blank AI/GitHub/paid-provider variables) in `playwright.config.ts`; do not put those test-only variables in `.env.local` for normal app use.
 
 Never commit `.env.local` or real credentials. Only `.env.example` is tracked. If a service ever asks for a card or payment, stop and use a free alternative instead (for example, a local PostgreSQL database with the same `pg`/Drizzle code); never enter payment details.
 
@@ -167,7 +174,7 @@ Never commit `.env.local` or real credentials. Only `.env.example` is tracked. I
 - Repositories reported as private are rejected even when a token is configured. Rate-limit responses explain the wait time and mention the optional token without retrying.
 - Ingestion runs in the Node.js runtime, inspects tarballs in memory only, rejects traversal/absolute paths and links, skips binaries, lockfiles, minified files, and vendor/build directories, and stores a bounded source snapshot.
 - `after()` is best-effort rather than a durable queue (fine for Stage 2 local use). If a queued/processing report stops updating for 3 minutes, the next status poll marks it failed safely so it can be retried.
-- Stale-run recovery, small request body limits (`8 KB`), and database timeouts are built in. Missing or invalid configuration maps to `503 SERVICE_NOT_CONFIGURED`, and a missing schema (`42P01`/`42703`) maps to `503 DATABASE_NOT_MIGRATED`. Full rate limiting arrives with Upstash in Stage 7.
+- Stale-run recovery, small request body limits (`8 KB`), and database timeouts are built in. Missing or invalid configuration maps to `503 SERVICE_NOT_CONFIGURED`, and a missing schema (`42P01`/`42703`) maps to `503 DATABASE_NOT_MIGRATED`. Stage 7 enforces per-route and per-action rate limits in PostgreSQL (see below).
 
 ### Stage 3 deterministic analysis
 
@@ -215,6 +222,29 @@ AI explanations are optional and manually triggered from a completed determinist
 - Queries project only summary fields from stored analysis JSONB (score value/max and findings count) instead of loading full results or snapshots. Malformed or legacy stored results appear as `unknown`/unreadable rather than inventing scores or finding counts. Search uses escaped `ILIKE` matching with stable `id` tie-breakers; the existing `(session_id, created_at)` index supports the default session-scoped newest-first listing.
 - The history UI is URL-driven with a plain GET filter form, accessible labels, loading skeletons, a safe error boundary with retry, no-session/no-reports/filtered-empty/invalid-filter states, semantic pagination links, and responsive layouts. Dashboard and history links appear in the site header and footer.
 
+### Stage 7 hardening and E2E
+
+**Strict CSP and security headers**
+
+- `src/proxy.ts` mints a fresh base64url nonce per request and sets `x-nonce` and the request `Content-Security-Policy` header so Next.js can nonce its framework scripts and generated inline styles. The response carries `Content-Security-Policy` and security headers; `x-nonce` is never echoed in the response. The matcher covers pages, route handlers, and server actions while skipping `_next/static`, `_next/image`, `favicon.ico`, brand assets, `theme-init.js`, `icon.svg`, and prefetch requests.
+- Production CSP uses `default-src 'self'`, `script-src 'self' 'nonce-<nonce>' 'strict-dynamic'`, `style-src 'self' 'nonce-<nonce>'`, `img-src 'self' blob: data:`, `font-src 'self'`, `connect-src 'self'`, `manifest-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, and `frame-ancestors 'none'`. `'unsafe-inline'` and `'unsafe-eval'` are absent in production and test builds; development adds `'unsafe-eval'` only for React debugging.
+- Additional headers: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`, and `Cross-Origin-Resource-Policy: same-origin`. `Strict-Transport-Security` and `upgrade-insecure-requests` are added only for HTTPS requests (including proxied HTTPS). `X-Powered-By` is disabled in `next.config.ts`.
+- The theme bootstrap is the external nonced script `public/theme-init.js`, loaded in the async root layout; inline style attributes were replaced with static chart classes in `src/lib/chart-classes.ts`. Root `not-found.tsx` and `global-error.tsx` keep error states styled under the strict policy. Option B (strict nonce CSP) makes rendered pages dynamic instead of using PPR; the landing page still works without secrets.
+
+**Neon PostgreSQL rate limiting (no Upstash/Redis)**
+
+- Migration `0002_stage7_rate_limits.sql` adds `rate_limit_windows` with primary key `(scope, key_hash, window_start)`, `request_count`, and `expires_at` plus an expiry index. Queries increment a fixed window atomically and cleanup deletes expired rows best-effort on the first hit of each window. Apply it with `pnpm db:migrate`; it is never applied automatically by the app, build, or tests against a non-test database.
+- Keys are `HMAC-SHA256(SESSION_SECRET, "${scope}:${identifier}")`, so raw session IDs and IPs are not stored. Trusted forwarding headers (`x-forwarded-for`, `x-real-ip`) are honored only when `VERCEL=1` or `RENDER=true`; local and unknown deployments use one shared `"local"` IP bucket. Session-scoped endpoints fall back to the IP bucket when no valid session cookie exists.
+- Policies: `POST /api/analyses` 10/min per IP; `GET /api/analyses` 60/min per session (or IP fallback); `GET /api/analyses/[id]` 120/min per session (or IP fallback); deterministic analysis server action 30/min per session; AI explanations server action 10 per 5 minutes per session. Exceeding a limit returns a safe `429 RATE_LIMITED` JSON response with `Retry-After` and `Cache-Control: no-store`; server actions return an accessible error state.
+- Report actions are plain React 19 `useActionState` forms returning serializable `ReportActionState` (no inline `onClick` server-action buttons). Successful deterministic analysis calls `revalidatePath`, so the form may unmount and show the refreshed completed report; failure and rate-limit states remain visible as `role="alert"` messages.
+
+**Playwright full-stack E2E**
+
+- `playwright.config.ts` starts a loopback fake GitHub server on `127.0.0.1:4010` and builds/serves the production app on `127.0.0.1:3100`. E2E sets and blanks all known app env keys (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `GITHUB_TOKEN`, `SESSION_SECRET`, `AI_*`, `VERCEL`, `RENDER`) so `.env.local` cannot leak into tests. The fake GitHub origin is honored only when `E2E_TEST_MODE=1` and `GITHUB_API_BASE_URL` is a loopback `http`/`https` origin with no credentials, path, query, or fragment; otherwise the GitHub client fails closed.
+- `tests/e2e/global-setup.ts` runs Drizzle migrations and truncates app tables in the dedicated loopback test database. `E2E_DATABASE_URL` defaults to `postgresql://postgres:postgres@127.0.0.1:5432/repolens_e2e`; the guard requires a loopback host and a database name containing `e2e`. Tests use isolated browser contexts/sessions and run serially (`workers: 1`) against deterministic fixtures.
+- Coverage includes landing validation/theme persistence, full submit → progress → report → dashboard → history journey, session isolation, AI-disabled state, deterministic analysis action success/rate-limit, private-repository failure, JSON 429 responses, strict CSP/security headers/nonce rotation/theme script nonce, and no inline `style` elements or CSP console errors.
+- Prerequisites: local PostgreSQL with a dedicated `repolens_e2e` database (or any loopback database whose name contains `e2e`) and Playwright Chromium. Install the browser once with `pnpm exec playwright install chromium` (add `--with-deps` on Linux/CI if system libraries are missing), then run `pnpm test:e2e` or `pnpm test:e2e:ui`. GitHub Actions runs a separate `e2e` job with a `postgres:16` service container and Chromium installed. The E2E suite does not call real GitHub, AI, or paid services.
+
 ## Project structure
 
 ```text
@@ -246,16 +276,16 @@ AI explanations are optional and manually triggered from a completed determinist
 
 ## Roadmap
 
-| Stage | Scope                                                         | Status   |
-| ----- | ------------------------------------------------------------- | -------- |
-| 0     | Foundation: scaffold, design primitives, tooling, CI          | Complete |
-| 1     | Design system, app shell, landing page                        | Complete |
-| 2     | GitHub ingestion, archive analysis, persistence, progress API | Complete |
-| 3     | Deterministic analysis engine and scoring                     | Complete |
-| 4     | AI insights with structured outputs                           | Complete |
-| 5     | Report experience                                             | Complete |
-| 6     | Dashboard and analysis history                                | Complete |
-| 7     | Hardening, E2E tests, deployment                              | Planned  |
+| Stage | Scope                                                         | Status                                            |
+| ----- | ------------------------------------------------------------- | ------------------------------------------------- |
+| 0     | Foundation: scaffold, design primitives, tooling, CI          | Complete                                          |
+| 1     | Design system, app shell, landing page                        | Complete                                          |
+| 2     | GitHub ingestion, archive analysis, persistence, progress API | Complete                                          |
+| 3     | Deterministic analysis engine and scoring                     | Complete                                          |
+| 4     | AI insights with structured outputs                           | Complete                                          |
+| 5     | Report experience                                             | Complete                                          |
+| 6     | Dashboard and analysis history                                | Complete                                          |
+| 7     | Hardening, rate limiting, E2E tests, deployment               | Implementation complete; rollout pending approval |
 
 ## Stage 0 foundation checklist
 

@@ -9,7 +9,9 @@ vi.mock("@/server/db/client", () => ({
 }));
 
 import {
+  consumeRateLimitWindow,
   countAnalysisReportsForSession,
+  deleteExpiredRateLimitWindows,
   getAnalysisHistorySummaryForSession,
   listAnalysisReportsForSession,
   markStaleReportsFailedForSession,
@@ -33,6 +35,10 @@ function createDbChain(result: unknown) {
     "offset",
     "update",
     "set",
+    "insert",
+    "values",
+    "onConflictDoUpdate",
+    "delete",
     "returning",
   ]) {
     chain[method] = (...args: unknown[]) => {
@@ -236,5 +242,50 @@ describe("analysis history database queries", () => {
     expect(where.sql).toContain('"analysis_reports"."status" in');
     expect(where.sql).toContain('"analysis_reports"."updated_at" <');
     expect(where.params).toEqual(["session-1", "queued", "processing", cutoff.toISOString()]);
+  });
+
+  it("atomically inserts or increments a fixed-window rate limit row", async () => {
+    const windowStart = new Date("2026-01-01T10:00:00.000Z");
+    const expiresAt = new Date("2026-01-01T10:01:00.000Z");
+    const { chain, calls } = createDbChain([{ requestCount: 1 }]);
+    getDbMock.mockReturnValueOnce(chain);
+
+    const count = await consumeRateLimitWindow({
+      scope: "api.analyses.create",
+      keyHash: "hashed-key",
+      windowStart,
+      expiresAt,
+    });
+
+    expect(count).toBe(1);
+    expect(getCall(calls, "values").args[0]).toMatchObject({
+      scope: "api.analyses.create",
+      keyHash: "hashed-key",
+      windowStart,
+      requestCount: 1,
+      expiresAt,
+    });
+
+    const conflict = getCall(calls, "onConflictDoUpdate").args[0] as {
+      target: unknown[];
+      set: { requestCount: unknown };
+    };
+    expect(conflict.target).toHaveLength(3);
+    const increment = compileSql(dialect, conflict.set.requestCount);
+    expect(increment.sql).toContain('"rate_limit_windows"."request_count"');
+    expect(increment.sql).toContain("+ 1");
+  });
+
+  it("removes only expired rate limit windows", async () => {
+    const now = new Date("2026-01-01T10:02:00.000Z");
+    const { chain, calls } = createDbChain([{ scope: "api.analyses.create" }]);
+    getDbMock.mockReturnValueOnce(chain);
+
+    const deleted = await deleteExpiredRateLimitWindows(now);
+
+    expect(deleted).toBe(1);
+    const where = compileSql(dialect, getCall(calls, "where").args[0]);
+    expect(where.sql).toContain('"rate_limit_windows"."expires_at" <');
+    expect(where.params).toEqual([now.toISOString()]);
   });
 });

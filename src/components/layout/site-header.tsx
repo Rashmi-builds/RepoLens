@@ -36,7 +36,7 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-50 border-b border-border/60 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70">
       <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-3 px-5 sm:px-8 lg:h-[68px] lg:px-10">
-        <Logo priority />
+        <Logo />
 
         <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
           {navigation.map((item) => (

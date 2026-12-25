@@ -2,6 +2,7 @@ import { ListChecks, TriangleAlert } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { getChartFillClass } from "@/lib/chart-classes";
 import { formatCount, formatNumber } from "@/lib/report-format";
 import {
   clampPercent,
@@ -21,6 +22,36 @@ const SEVERITY_BAR_CLASSES: Record<AnalysisSeverity, string> = {
   info: "bg-slate-400 dark:bg-slate-500",
 };
 
+const SEVERITY_FILL_CLASSES: Record<AnalysisSeverity, string> = {
+  high: "fill-rose-500 dark:fill-rose-400",
+  medium: "fill-amber-500 dark:fill-amber-400",
+  low: "fill-cyan-500 dark:fill-cyan-400",
+  info: "fill-slate-400 dark:fill-slate-500",
+};
+
+function buildSeveritySegments(breakdown: ReturnType<typeof getSeverityBreakdown>) {
+  const nonZero = breakdown.filter((item) => item.count > 0);
+
+  return nonZero.map((item, index) => ({
+    severity: item.severity,
+    offset: nonZero
+      .slice(0, index)
+      .reduce((total, previous) => total + clampPercent(previous.percent), 0),
+    width: clampPercent(item.percent),
+  }));
+}
+
+function buildLanguageSegments(languages: LanguageStat[]) {
+  return languages.map((language, index) => ({
+    name: language.name,
+    offset: languages
+      .slice(0, index)
+      .reduce((total, previous) => total + clampPercent(previous.percent), 0),
+    width: clampPercent(language.percent),
+    fillClassName: getChartFillClass(index),
+  }));
+}
+
 export function ScoreRing({ value, max }: { value: number; max: number }) {
   const percent = getScorePercent(value, max) ?? 0;
 
@@ -31,25 +62,17 @@ export function ScoreRing({ value, max }: { value: number; max: number }) {
       className="relative flex size-28 shrink-0 items-center justify-center"
     >
       <svg viewBox="0 0 100 100" aria-hidden="true" className="size-full -rotate-90">
+        <circle cx="50" cy="50" r="42" fill="none" strokeWidth="8" className="stroke-muted" />
         <circle
           cx="50"
           cy="50"
           r="42"
           fill="none"
-          stroke="currentColor"
-          strokeWidth="8"
-          className="text-muted"
-        />
-        <circle
-          cx="50"
-          cy="50"
-          r="42"
-          fill="none"
-          stroke="var(--chart-1)"
           strokeWidth="8"
           strokeLinecap="round"
           pathLength={100}
           strokeDasharray={`${percent} 100`}
+          className="stroke-chart-1"
         />
       </svg>
       <span
@@ -92,10 +115,14 @@ export function CoverageMeter({
           aria-label={`${analyzedSourceFiles} of ${retainedSourceFiles} retained source files analyzed`}
           className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
         >
-          <div
-            className="h-full rounded-full"
-            style={{ width: `${percent}%`, backgroundColor: "var(--chart-1)" }}
-          />
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 6"
+            preserveAspectRatio="none"
+            className="block h-full w-full"
+          >
+            <rect x="0" y="0" width={percent} height="6" className="fill-chart-1" />
+          </svg>
         </div>
       )}
     </div>
@@ -104,9 +131,9 @@ export function CoverageMeter({
 
 export function SeverityDistributionChart({ findings }: { findings: AnalysisFinding[] }) {
   const breakdown = getSeverityBreakdown(findings);
-  const nonZero = breakdown.filter((item) => item.count > 0);
   const accessibleSummary = breakdown.map((item) => `${item.label}: ${item.count}`).join(", ");
   const total = findings.length;
+  const segments = buildSeveritySegments(breakdown);
 
   return (
     <Card>
@@ -134,15 +161,25 @@ export function SeverityDistributionChart({ findings }: { findings: AnalysisFind
             <div
               role="img"
               aria-label={`Finding severity distribution. ${accessibleSummary}.`}
-              className="flex h-2.5 overflow-hidden rounded-full bg-muted ring-1 ring-border/50"
+              className="h-2.5 overflow-hidden rounded-full bg-muted ring-1 ring-border/50"
             >
-              {nonZero.map((item) => (
-                <span
-                  key={item.severity}
-                  className={cn("h-full", SEVERITY_BAR_CLASSES[item.severity])}
-                  style={{ width: `${clampPercent(item.percent)}%` }}
-                />
-              ))}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 100 10"
+                preserveAspectRatio="none"
+                className="block h-full w-full"
+              >
+                {segments.map((segment) => (
+                  <rect
+                    key={segment.severity}
+                    x={segment.offset}
+                    y="0"
+                    width={segment.width}
+                    height="10"
+                    className={SEVERITY_FILL_CLASSES[segment.severity]}
+                  />
+                ))}
+              </svg>
             </div>
             <ul className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {breakdown.map((item) => (
@@ -213,13 +250,19 @@ export function CategoryDistributionChart({ findings }: { findings: AnalysisFind
                   aria-hidden="true"
                   className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
                 >
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${clampPercent(item.barPercent)}%`,
-                      backgroundColor: "var(--chart-2)",
-                    }}
-                  />
+                  <svg
+                    viewBox="0 0 100 6"
+                    preserveAspectRatio="none"
+                    className="block h-full w-full"
+                  >
+                    <rect
+                      x="0"
+                      y="0"
+                      width={clampPercent(item.barPercent)}
+                      height="6"
+                      className="fill-chart-2"
+                    />
+                  </svg>
                 </div>
               </li>
             ))}
@@ -234,22 +277,31 @@ export function LanguageDistributionBar({ languages }: { languages: LanguageStat
   if (languages.length === 0) return null;
 
   const summary = languages.map((language) => `${language.name} ${language.percent}%`).join(", ");
+  const segments = buildLanguageSegments(languages);
 
   return (
     <div
       role="img"
       aria-label={`Language distribution by file size: ${summary}`}
-      className="flex h-2.5 overflow-hidden rounded-full bg-muted ring-1 ring-border/50"
+      className="h-2.5 overflow-hidden rounded-full bg-muted ring-1 ring-border/50"
     >
-      {languages.map((language, index) => (
-        <span
-          key={language.name}
-          style={{
-            width: `${clampPercent(language.percent)}%`,
-            backgroundColor: `var(--chart-${(index % 5) + 1})`,
-          }}
-        />
-      ))}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 100 10"
+        preserveAspectRatio="none"
+        className="block h-full w-full"
+      >
+        {segments.map((segment) => (
+          <rect
+            key={segment.name}
+            x={segment.offset}
+            y="0"
+            width={segment.width}
+            height="10"
+            className={segment.fillClassName}
+          />
+        ))}
+      </svg>
     </div>
   );
 }

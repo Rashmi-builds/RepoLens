@@ -27,10 +27,19 @@ const reportNav: { label: string; icon: LucideIcon; active?: boolean }[] = [
 ];
 
 const languages = [
-  { name: "TypeScript", share: 78, barClassName: "bg-cyan-400", dotClassName: "bg-cyan-400" },
-  { name: "CSS", share: 14, barClassName: "bg-sky-400", dotClassName: "bg-sky-400" },
-  { name: "JavaScript", share: 8, barClassName: "bg-violet-400", dotClassName: "bg-violet-400" },
+  { name: "TypeScript", share: 78, fillClassName: "fill-cyan-400", dotClassName: "bg-cyan-400" },
+  { name: "CSS", share: 14, fillClassName: "fill-sky-400", dotClassName: "bg-sky-400" },
+  { name: "JavaScript", share: 8, fillClassName: "fill-violet-400", dotClassName: "bg-violet-400" },
 ];
+
+const languageSegments = languages.reduce<Array<(typeof languages)[number] & { offset: number }>>(
+  (segments, language) => {
+    const offset = segments.reduce((total, segment) => total + segment.share, 0);
+    segments.push({ ...language, offset });
+    return segments;
+  },
+  [],
+);
 
 const stack = ["Next.js 16", "React 19", "Tailwind CSS v4", "Zod 4", "pnpm"];
 
@@ -358,15 +367,24 @@ export function ReportPreview() {
 
                       <div
                         aria-hidden="true"
-                        className="mt-3 flex h-2 overflow-hidden rounded-full bg-muted ring-1 ring-border/50"
+                        className="mt-3 h-2 overflow-hidden rounded-full bg-muted ring-1 ring-border/50"
                       >
-                        {languages.map((language) => (
-                          <span
-                            key={language.name}
-                            className={language.barClassName}
-                            style={{ width: `${language.share}%` }}
-                          />
-                        ))}
+                        <svg
+                          viewBox="0 0 100 10"
+                          preserveAspectRatio="none"
+                          className="block h-full w-full"
+                        >
+                          {languageSegments.map((language) => (
+                            <rect
+                              key={language.name}
+                              x={language.offset}
+                              y="0"
+                              width={language.share}
+                              height="10"
+                              className={language.fillClassName}
+                            />
+                          ))}
+                        </svg>
                       </div>
 
                       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">

@@ -2,6 +2,12 @@ import { after, connection } from "next/server";
 
 import { parseAnalysisHistoryParams, searchParamsToRecord } from "@/lib/analysis-history";
 import { AppError, errorResponse, jsonResponse } from "@/server/http/errors";
+import {
+  RATE_LIMIT_POLICIES,
+  enforceRateLimit,
+  getClientIp,
+  getRequestRateLimitIdentifier,
+} from "@/server/http/rate-limit";
 import { getExistingSessionId, getOrCreateSession } from "@/server/http/session";
 import { parseCreateAnalysisBody, readJsonBody } from "@/server/http/validation";
 import { getAnalysisHistoryPage } from "@/server/services/history";
@@ -22,6 +28,12 @@ export async function GET(request: Request) {
   try {
     await connection();
 
+    const sessionId = await getExistingSessionId();
+    await enforceRateLimit(
+      RATE_LIMIT_POLICIES.listHistory,
+      getRequestRateLimitIdentifier(request, sessionId),
+    );
+
     const parsed = parseAnalysisHistoryParams(
       searchParamsToRecord(new URL(request.url).searchParams),
     );
@@ -29,7 +41,6 @@ export async function GET(request: Request) {
       throw invalidAnalysisHistoryQuery(parsed.field, parsed.message);
     }
 
-    const sessionId = await getExistingSessionId();
     const page = await getAnalysisHistoryPage(sessionId, parsed.query);
 
     const body: AnalysisHistoryResponse = {
@@ -46,6 +57,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     await connection();
+    await enforceRateLimit(RATE_LIMIT_POLICIES.createAnalysis, `ip:${getClientIp(request)}`);
 
     const body = await readJsonBody(request);
     const { url } = parseCreateAnalysisBody(body);

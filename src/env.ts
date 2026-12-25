@@ -6,7 +6,6 @@ const emptyToUndefined = (value: unknown) =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
 
 const optionalString = z.preprocess(emptyToUndefined, z.string().min(1).optional());
-const optionalUrl = z.preprocess(emptyToUndefined, z.url().optional());
 const optionalPostgresUrl = z.preprocess(
   emptyToUndefined,
   z.url({ protocol: /^postgres(?:ql)?$/ }).optional(),
@@ -26,8 +25,6 @@ const envSchema = z.object({
   AI_MODEL: optionalString,
   AI_API_KEY: optionalString,
   SESSION_SECRET: optionalSecret,
-  UPSTASH_REDIS_REST_URL: optionalUrl,
-  UPSTASH_REDIS_REST_TOKEN: optionalString,
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -69,8 +66,6 @@ function loadEnv(): Env {
     AI_MODEL: process.env.AI_MODEL,
     AI_API_KEY: process.env.AI_API_KEY,
     SESSION_SECRET: process.env.SESSION_SECRET,
-    UPSTASH_REDIS_REST_URL: process.env.UPSTASH_REDIS_REST_URL,
-    UPSTASH_REDIS_REST_TOKEN: process.env.UPSTASH_REDIS_REST_TOKEN,
   });
 
   if (!parsedEnv.success) {

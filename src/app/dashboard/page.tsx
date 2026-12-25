@@ -10,8 +10,6 @@ import { Button } from "@/components/ui/button";
 import { getExistingSessionId } from "@/server/http/session";
 import { getDashboardPageData } from "@/server/services/history";
 
-export const instant = false;
-
 export const metadata: Metadata = {
   title: "Dashboard",
 };

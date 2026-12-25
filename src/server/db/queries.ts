@@ -16,7 +16,12 @@ import type {
   AnalysisHistorySort,
   DashboardSummaryDto,
 } from "@/types/history";
-import { analysisReports, repositories, repositorySnapshots } from "@/server/db/schema";
+import {
+  analysisReports,
+  rateLimitWindows,
+  repositories,
+  repositorySnapshots,
+} from "@/server/db/schema";
 
 import { getDb } from "./client";
 
@@ -434,6 +439,41 @@ export async function markStaleReportsFailedForSession(
     )
     .returning({ id: analysisReports.id });
 
+  return rows.length;
+}
+
+export async function consumeRateLimitWindow(input: {
+  scope: string;
+  keyHash: string;
+  windowStart: Date;
+  expiresAt: Date;
+}): Promise<number> {
+  const [row] = await getDb()
+    .insert(rateLimitWindows)
+    .values({
+      scope: input.scope,
+      keyHash: input.keyHash,
+      windowStart: input.windowStart,
+      requestCount: 1,
+      expiresAt: input.expiresAt,
+    })
+    .onConflictDoUpdate({
+      target: [rateLimitWindows.scope, rateLimitWindows.keyHash, rateLimitWindows.windowStart],
+      set: {
+        requestCount: sql`${rateLimitWindows.requestCount} + 1`,
+      },
+    })
+    .returning({ requestCount: rateLimitWindows.requestCount });
+
+  if (!row) throw new Error("Rate limit upsert returned no row.");
+  return row.requestCount;
+}
+
+export async function deleteExpiredRateLimitWindows(now: Date): Promise<number> {
+  const rows = await getDb()
+    .delete(rateLimitWindows)
+    .where(lt(rateLimitWindows.expiresAt, now))
+    .returning({ scope: rateLimitWindows.scope });
   return rows.length;
 }
 

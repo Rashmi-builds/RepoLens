@@ -6,6 +6,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -117,6 +118,21 @@ export const analysisReports = pgTable(
     index("analysis_reports_session_created_idx").on(table.sessionId, table.createdAt),
     index("analysis_reports_repository_created_idx").on(table.repositoryId, table.createdAt),
     index("analysis_reports_status_idx").on(table.status),
+  ],
+);
+
+export const rateLimitWindows = pgTable(
+  "rate_limit_windows",
+  {
+    scope: text("scope").notNull(),
+    keyHash: text("key_hash").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    requestCount: integer("request_count").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.scope, table.keyHash, table.windowStart] }),
+    index("rate_limit_windows_expires_at_idx").on(table.expiresAt),
   ],
 );
 

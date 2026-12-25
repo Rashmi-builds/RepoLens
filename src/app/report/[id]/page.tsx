@@ -6,8 +6,6 @@ import { ReportPageShell } from "@/components/report/report-page-shell";
 import { getExistingSessionId, isUuid } from "@/server/http/session";
 import { getReportPageData } from "@/server/services/report";
 
-export const instant = false;
-
 export const metadata: Metadata = {
   title: "Repository report",
 };

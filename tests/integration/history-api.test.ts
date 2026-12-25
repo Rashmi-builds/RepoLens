@@ -21,6 +21,14 @@ const ingestionMocks = vi.hoisted(() => ({
   processAnalysisReport: vi.fn(),
 }));
 
+const rateLimitMocks = vi.hoisted(() => ({
+  enforceRateLimit: vi.fn(async () => undefined),
+  getClientIp: vi.fn(() => "local"),
+  getRequestRateLimitIdentifier: vi.fn((_request: Request, sessionId: string | null) =>
+    sessionId ? `session:${sessionId}` : "ip:local",
+  ),
+}));
+
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
   return {
@@ -31,8 +39,16 @@ vi.mock("next/server", async (importOriginal) => {
 vi.mock("@/server/http/session", () => sessionMocks);
 vi.mock("@/server/services/history", () => historyServiceMocks);
 vi.mock("@/server/services/ingestion", () => ingestionMocks);
+vi.mock("@/server/http/rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/server/http/rate-limit")>();
+  return {
+    ...actual,
+    ...rateLimitMocks,
+  };
+});
 
 import { GET } from "@/app/api/analyses/route";
+import { RATE_LIMIT_POLICIES } from "@/server/http/rate-limit";
 
 const EMPTY_PAGE: AnalysisHistoryPageDto = {
   reports: [],
@@ -84,6 +100,7 @@ describe("GET /api/analyses", () => {
     nextServerMocks.connection.mockResolvedValue(undefined);
     sessionMocks.getExistingSessionId.mockResolvedValue(null);
     historyServiceMocks.getAnalysisHistoryPage.mockResolvedValue(EMPTY_PAGE);
+    rateLimitMocks.enforceRateLimit.mockResolvedValue(undefined);
   });
 
   it("returns an empty no-store history for a browser without a session and never creates a cookie", async () => {
@@ -93,6 +110,10 @@ describe("GET /api/analyses", () => {
     const body = (await response.json()) as AnalysisHistoryResponse;
 
     expect(nextServerMocks.connection).toHaveBeenCalledTimes(1);
+    expect(rateLimitMocks.enforceRateLimit).toHaveBeenCalledWith(
+      RATE_LIMIT_POLICIES.listHistory,
+      "ip:local",
+    );
     expect(historyServiceMocks.getAnalysisHistoryPage).toHaveBeenCalledWith(null, {
       query: "Repo",
       status: "completed",
@@ -136,6 +157,10 @@ describe("GET /api/analyses", () => {
     );
     const body = (await response.json()) as AnalysisHistoryResponse;
 
+    expect(rateLimitMocks.enforceRateLimit).toHaveBeenCalledWith(
+      RATE_LIMIT_POLICIES.listHistory,
+      "session:session-a",
+    );
     expect(historyServiceMocks.getAnalysisHistoryPage).toHaveBeenCalledWith("session-a", {
       query: "hello",
       status: "completed",
@@ -224,6 +249,36 @@ describe("GET /api/analyses", () => {
       retryable: false,
     });
     expect(body.error.message.length).toBeGreaterThan(0);
+  });
+
+  it("returns a safe no-store 429 with Retry-After when history reading is rate limited", async () => {
+    sessionMocks.getExistingSessionId.mockResolvedValue("session-a");
+    rateLimitMocks.enforceRateLimit.mockRejectedValueOnce(
+      new AppError({
+        status: 429,
+        code: "RATE_LIMITED",
+        message: "Too many requests. Please try again in 42 seconds.",
+        retryable: true,
+        headers: { "Retry-After": "42" },
+      }),
+    );
+
+    const response = await GET(historyRequest());
+    const body = (await response.json()) as {
+      error: { code: string; message: string; retryable: boolean };
+    };
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("retry-after")).toBe("42");
+    expect(historyServiceMocks.getAnalysisHistoryPage).not.toHaveBeenCalled();
+    expect(body).toEqual({
+      error: {
+        code: "RATE_LIMITED",
+        message: "Too many requests. Please try again in 42 seconds.",
+        retryable: true,
+      },
+    });
   });
 
   it("maps service failures to safe cached-disabled error responses", async () => {

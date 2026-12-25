@@ -15,6 +15,13 @@
       "when": 1797932365543,
       "tag": "0001_stage4_ai_insights",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798107458426,
+      "tag": "0002_stage7_rate_limits",
+      "breakpoints": true
     }
   ]
 }

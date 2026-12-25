@@ -1,10 +1,14 @@
 "use client";
 
-import { LoaderCircle, Play, RefreshCw } from "lucide-react";
+import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
+import { LoaderCircle, Play, RefreshCw } from "lucide-react";
 
 import { generateAiInsightsAction } from "@/app/report/[id]/actions";
 import { Button } from "@/components/ui/button";
+import type { ReportActionState } from "@/types/actions";
+
+const INITIAL_STATE: ReportActionState = { status: "idle" };
 
 function SubmitButton({ label, regenerate }: { label: string; regenerate: boolean }) {
   const { pending } = useFormStatus();
@@ -32,10 +36,23 @@ export function AiInsightsActionForm({
   label: string;
   regenerate?: boolean;
 }) {
+  const [state, formAction] = useActionState(generateAiInsightsAction, INITIAL_STATE);
+
   return (
-    <form action={generateAiInsightsAction}>
-      <input type="hidden" name="reportId" value={reportId} />
-      <SubmitButton label={label} regenerate={regenerate} />
-    </form>
+    <div className="flex flex-wrap items-center gap-3">
+      <form action={formAction}>
+        <input type="hidden" name="reportId" value={reportId} />
+        <SubmitButton label={label} regenerate={regenerate} />
+      </form>
+      {state.status === "error" ? (
+        <p role="alert" className="text-xs leading-5 text-rose-600 dark:text-rose-300">
+          {state.message}
+        </p>
+      ) : state.status === "success" ? (
+        <p role="status" className="text-xs leading-5 text-emerald-600 dark:text-emerald-300">
+          {state.message}
+        </p>
+      ) : null}
+    </div>
   );
 }

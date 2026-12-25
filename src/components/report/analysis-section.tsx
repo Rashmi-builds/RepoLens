@@ -6,13 +6,11 @@ import {
   Info,
   Layers,
   ListChecks,
-  Play,
-  RefreshCw,
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
 
-import { runDeterministicAnalysisAction } from "@/app/report/[id]/actions";
+import { AnalysisActionForm } from "@/components/report/analysis-action-form";
 import {
   CategoryDistributionChart,
   CoverageMeter,
@@ -21,10 +19,11 @@ import {
   SeverityDistributionChart,
 } from "@/components/report/report-charts";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { getChartBgClass, getChartFillClass } from "@/lib/chart-classes";
 import { formatBytes, formatCount, formatNumber } from "@/lib/report-format";
 import { clampPercent, getAffectedFileCount, getSeverityCounts } from "@/lib/report-view";
+import { cn } from "@/lib/utils";
 import type {
   CompletedDeterministicAnalysis,
   ReportAnalysisState,
@@ -43,30 +42,6 @@ const STACK_CATEGORY_LABELS: Record<TechStackCategory, string> = {
   infrastructure: "Infrastructure",
   "package-manager": "Package manager",
 };
-
-function AnalysisActionForm({
-  reportId,
-  label,
-  retry = false,
-}: {
-  reportId: string;
-  label: string;
-  retry?: boolean;
-}) {
-  return (
-    <form action={runDeterministicAnalysisAction}>
-      <input type="hidden" name="reportId" value={reportId} />
-      <Button type="submit" size="sm" variant={retry ? "outline" : "default"}>
-        {retry ? (
-          <RefreshCw aria-hidden="true" className="size-3.5" />
-        ) : (
-          <Play aria-hidden="true" className="size-3.5" />
-        )}
-        {label}
-      </Button>
-    </form>
-  );
-}
 
 function MetricCard({
   icon: Icon,
@@ -306,41 +281,44 @@ function CompletedAnalysis({ analysis }: { analysis: CompletedDeterministicAnaly
               <>
                 <LanguageDistributionBar languages={analysis.languages} />
                 <ul className="mt-4 space-y-3">
-                  {analysis.languages.map((language, index) => {
-                    const color = `var(--chart-${(index % 5) + 1})`;
-                    return (
-                      <li key={language.name}>
-                        <div className="flex items-center justify-between gap-3 text-sm">
-                          <span className="flex min-w-0 items-center gap-2 font-medium">
-                            <span
-                              aria-hidden="true"
-                              className="size-2 shrink-0 rounded-full"
-                              style={{ backgroundColor: color }}
-                            />
-                            <span className="truncate">{language.name}</span>
-                          </span>
-                          <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                            {language.percent}% · {formatCount(language.fileCount, "file", "files")}{" "}
-                            · {formatBytes(language.bytes)}
-                          </span>
-                        </div>
-                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-                          <div
-                            className="h-full rounded-full"
-                            style={{
-                              width: `${clampPercent(language.percent)}%`,
-                              backgroundColor: color,
-                            }}
+                  {analysis.languages.map((language, index) => (
+                    <li key={language.name}>
+                      <div className="flex items-center justify-between gap-3 text-sm">
+                        <span className="flex min-w-0 items-center gap-2 font-medium">
+                          <span
+                            aria-hidden="true"
+                            className={cn("size-2 shrink-0 rounded-full", getChartBgClass(index))}
                           />
-                        </div>
-                        {language.evidencePaths.length > 0 ? (
-                          <p className="mt-1.5 font-mono text-[10px] leading-4 break-all text-muted-foreground">
-                            {language.evidencePaths.join(", ")}
-                          </p>
-                        ) : null}
-                      </li>
-                    );
-                  })}
+                          <span className="truncate">{language.name}</span>
+                        </span>
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                          {language.percent}% · {formatCount(language.fileCount, "file", "files")} ·{" "}
+                          {formatBytes(language.bytes)}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                        <svg
+                          aria-hidden="true"
+                          viewBox="0 0 100 6"
+                          preserveAspectRatio="none"
+                          className="block h-full w-full"
+                        >
+                          <rect
+                            x="0"
+                            y="0"
+                            width={clampPercent(language.percent)}
+                            height="6"
+                            className={getChartFillClass(index)}
+                          />
+                        </svg>
+                      </div>
+                      {language.evidencePaths.length > 0 ? (
+                        <p className="mt-1.5 font-mono text-[10px] leading-4 break-all text-muted-foreground">
+                          {language.evidencePaths.join(", ")}
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
                 </ul>
               </>
             )}

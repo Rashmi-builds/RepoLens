@@ -6,10 +6,10 @@ This directory contains backend-only code. Nothing in `src/server` may be import
 
 | Folder      | Stage | Responsibility                                                                                                                                                  |
 | ----------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `github/`   | 2     | Octokit client, repository metadata, tarball download, bounded in-memory extraction                                                                             |
-| `db/`       | 2     | Drizzle schema, client, queries, and generated SQL migrations                                                                                                   |
-| `services/` | 2–6   | Orchestration for queued analyses, deterministic analysis persistence, AI explanations, report data, session-scoped dashboard/history reads, stale-job recovery |
-| `http/`     | 2–6   | Error mapping, request validation, signed anonymous sessions (rate limiting arrives later)                                                                      |
+| `github/`   | 2, 7  | Octokit client, repository metadata, tarball download, bounded in-memory extraction, E2E loopback origin guard                                                  |
+| `db/`       | 2–7   | Drizzle schema, client, queries, generated SQL migrations, rate-limit window persistence                                                                        |
+| `services/` | 2–7   | Orchestration for queued analyses, deterministic analysis persistence, AI explanations, report data, session-scoped dashboard/history reads, stale-job recovery |
+| `http/`     | 2–7   | Error mapping, request validation, signed anonymous sessions, PostgreSQL-backed fixed-window rate limiting                                                      |
 | `analysis/` | 3     | Deterministic engine: language stats, tech stack, structure, quality rules, scoring                                                                             |
 | `ai/`       | 4     | Provider config/adapter, Ollama preflight, prompts, strict Zod output schema, bounded context, state resolution                                                 |
 
@@ -21,13 +21,23 @@ This directory contains backend-only code. Nothing in `src/server` may be import
 4. **Secrets stay here.** Server environment variables are read through `src/env.ts` and never exposed to the client.
 5. **Versioned snapshots.** Persisted reports include columns for analyzer version, prompt version, AI model, and the nullable `ai_insights` JSONB state. Stage 3 populates `result` and `analyzer_version`; Stage 4 populates `ai_model` and `prompt_version` only after successful AI generation.
 
+## Stage 7 rate limiting and E2E guards
+
+- `src/server/http/rate-limit.ts` enforces fixed-window limits stored in Neon PostgreSQL (`rate_limit_windows`, migration `0002_stage7_rate_limits.sql`). There is no Redis, Upstash, or in-memory production counter.
+- Keys are HMAC-SHA256 hashes of `${scope}:${identifier}` using `SESSION_SECRET`, so raw session IDs and IP addresses are never persisted. Session-scoped endpoints use `session:<sessionId>` and fall back to `ip:<clientIp>` when no valid session cookie exists.
+- Trusted forwarding headers (`x-forwarded-for`, `x-real-ip`) are only parsed when `VERCEL=1` or `RENDER=true`; all other environments share a single `local` IP bucket so spoofed headers cannot bypass limits.
+- Policies: `POST /api/analyses` 10/min per IP; `GET /api/analyses` 60/min; `GET /api/analyses/[id]` 120/min; deterministic analysis server action 30/min; AI explanations server action 10 per 5 minutes (session-scoped for actions). Requests over the limit receive `429` with a safe `RATE_LIMITED` error and `Retry-After` (JSON API routes include `Cache-Control: no-store`; server actions return an accessible error state).
+- `consumeRateLimitWindow` atomically increments the composite-key row `(scope, key_hash, window_start)`. `deleteExpiredRateLimitWindows` runs best-effort on the first hit of each window and never blocks a request. The migration opens with `CREATE TABLE "rate_limit_windows"`; it must be applied with `pnpm db:migrate` and is never applied by the app automatically.
+- `tests/e2e/global-setup.ts` runs Drizzle migrations and truncates test tables only against a loopback database whose name contains `e2e`. E2E is gated by `E2E_TEST_MODE=1`; `src/server/github/client.ts` accepts `GITHUB_API_BASE_URL` only then, only for a credential-free loopback HTTP(S) origin with no path/query/fragment, and fails closed otherwise.
+- `src/proxy.ts` + `src/lib/security-headers.ts` own per-request CSP nonces and security headers; `src/server` has no CSP logic. `src/app/layout.tsx` reads the request-only `x-nonce` header to nonce the external `public/theme-init.js` script and Next.js framework output.
+
 ## Stage 6 dashboard and history flow
 
 - `GET /api/analyses` and the `/dashboard` + `/dashboard/history` Server Components share `src/server/services/history.ts`, so the API and pages apply identical session scoping, stale-run recovery, filtering, sorting, pagination, and DTO mapping.
 - `src/server/db/queries.ts` adds session-scoped `listAnalysisReportsForSession`, `countAnalysisReportsForSession`, `getAnalysisHistorySummaryForSession`, and `markStaleReportsFailedForSession`. Every list/count/summary/update query includes `session_id = <verified session>`; request data never supplies a session id.
 - History reads recover stale `queued`/`processing` rows for the session before counting, using the same 3-minute cutoff and safe `INGESTION_STALE` error as status polling. The recovery update is conditional on session, active status, and `updated_at < cutoff`.
 - List rows project only status/stage/safe error/timestamps plus lightweight JSONB extracts (`status`, score value/max, findings array length/shape markers). Full `result`, `ai_insights`, and snapshot/source JSONB are never selected. Malformed or legacy analysis JSON maps to `unknown` with null metrics.
-- Search uses parameterized `ILIKE` on `owner || '/' || name` with `!` escaping for `%`, `_`, and `!`; sorting always includes deterministic `id` tie-breakers. Offset pagination clamps pages after counting; the UI and API both reject invalid query parameters. No new schema, migration, environment variable, paid service, or dependency is required for Stage 6. Cross-instance rate limiting remains Stage 7 hardening.
+- Search uses parameterized `ILIKE` on `owner || '/' || name` with `!` escaping for `%`, `_`, and `!`; sorting always includes deterministic `id` tie-breakers. Offset pagination clamps pages after counting; the UI and API both reject invalid query parameters. Stage 6 added no new schema, migration, environment variable, paid service, or dependency. Cross-instance rate limiting is added in Stage 7 using the existing Neon PostgreSQL database.
 
 ## Stage 4 AI explanation flow
 
@@ -54,5 +64,5 @@ This directory contains backend-only code. Nothing in `src/server` may be import
 - `GET /api/analyses/[id]` checks the session cookie, loads only lightweight report columns plus compact repository/snapshot summaries, and never returns stored source contents. If an active report has not updated for 3 minutes, the poll marks it failed so the user can retry.
 - Runtime configuration stays optional at import/build time and is parsed lazily. Missing or invalid configuration (`DATABASE_URL`, `SESSION_SECRET`, or another schema field) becomes a safe `503 SERVICE_NOT_CONFIGURED` from the API when accessed; a missing database schema (`42P01`/`42703`) becomes `503 DATABASE_NOT_MIGRATED`. `GITHUB_TOKEN` is optional and anonymous public access works without it.
 - Environment validation errors report only variable names and never log values.
-- Route handlers use the Node.js runtime by default (`pg`, Node streams, and `zlib` require it). With `cacheComponents` enabled, Next.js does not allow the `runtime` segment config on route files.
+- Route handlers use the Node.js runtime by default (`pg`, Node streams, and `zlib` require it). `cacheComponents` is intentionally not enabled: the root layout reads request headers for the per-request CSP nonce and route handlers call `connection()`, so pages and APIs render dynamically per request.
 - Drizzle Kit reads `.env.local` through `drizzle.config.ts`; runtime queries use pooled `DATABASE_URL`, while migrations use direct `DATABASE_URL_UNPOOLED`.
